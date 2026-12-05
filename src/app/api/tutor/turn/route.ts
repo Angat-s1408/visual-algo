@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ProviderError } from "@/lib/tutor/providers/types";
 import { TurnRequestSchema } from "@/lib/tutor/schemas";
+import {
+  attachSessionCookie,
+  readSessionFromCookie,
+} from "@/lib/tutor/session-cookie";
+import { getSessionStore } from "@/lib/tutor/session-store";
 import { getTutorService } from "@/lib/tutor/tutor-service";
 
 export async function POST(request: NextRequest) {
@@ -26,15 +31,24 @@ export async function POST(request: NextRequest) {
   }
 
   const service = getTutorService();
+  if (!service.getRun(parsed.data.runId)) {
+    const cookieSession = readSessionFromCookie(request, parsed.data.runId);
+    if (cookieSession) {
+      getSessionStore().restoreSession(cookieSession);
+    }
+  }
 
   try {
     const result = await service.processTurn(parsed.data);
-    return NextResponse.json({
-      session: result.session,
-      actionTaken: result.actionTaken,
-      deduplicated: result.deduplicated,
-      fallbackReason: result.fallbackReason ?? null,
-    });
+    return attachSessionCookie(
+      NextResponse.json({
+        session: result.session,
+        actionTaken: result.actionTaken,
+        deduplicated: result.deduplicated,
+        fallbackReason: result.fallbackReason ?? null,
+      }),
+      result.session
+    );
   } catch (err) {
     if (err instanceof Error) {
       if (err.message === "SESSION_NOT_FOUND") {

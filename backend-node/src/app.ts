@@ -130,7 +130,7 @@ export function createApp(deps: AppDependencies = {}) {
     if (!parsed.success) {
       res.status(400).json({
         error: "Invalid turn request.",
-        issues: parsed.error.issues.map((i) => i.message),
+        issues: parsed.error.issues.map((i: { message: string }) => i.message),
       });
       return;
     }

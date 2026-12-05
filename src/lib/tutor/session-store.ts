@@ -55,6 +55,19 @@ export class InMemorySessionStore {
     this.buckets.delete(runId);
   }
 
+  restoreSession(session: TutorSessionState): void {
+    this.cleanupExpired();
+    if (this.buckets.has(session.runId)) {
+      return;
+    }
+    this.buckets.set(session.runId, {
+      session: structuredClone(session),
+      expiresAt: Date.now() + SESSION_TTL_MS,
+      idempotencyCache: new Map(),
+      lockChain: Promise.resolve(),
+    });
+  }
+
   /**
    * Serializes state-mutating operations per runId and enforces submissionId
    * idempotency so concurrent or retried requests cannot corrupt or double-consume turns.

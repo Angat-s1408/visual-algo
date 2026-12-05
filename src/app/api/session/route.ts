@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  attachSessionCookie,
+  readSessionFromCookie,
+} from "@/lib/tutor/session-cookie";
+import { getSessionStore } from "@/lib/tutor/session-store";
 import { getTutorService } from "@/lib/tutor/tutor-service";
 
 export async function POST() {
@@ -6,12 +11,15 @@ export async function POST() {
   const session = service.createRun();
   const providers = service.getProviderStatus();
 
-  return NextResponse.json(
-    {
-      session,
-      providers,
-    },
-    { status: 201 }
+  return attachSessionCookie(
+    NextResponse.json(
+      {
+        session,
+        providers,
+      },
+      { status: 201 }
+    ),
+    session
   );
 }
 
@@ -25,7 +33,14 @@ export async function GET(request: NextRequest) {
   }
 
   const service = getTutorService();
-  const session = service.getRun(runId);
+  let session = service.getRun(runId);
+  if (!session) {
+    const cookieSession = readSessionFromCookie(request, runId);
+    if (cookieSession) {
+      getSessionStore().restoreSession(cookieSession);
+      session = service.getRun(runId);
+    }
+  }
   if (!session) {
     return NextResponse.json(
       { error: "Session not found or expired. Please start a new run." },

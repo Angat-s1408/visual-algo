@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ResetRequestSchema } from "@/lib/tutor/schemas";
+import {
+  attachSessionCookie,
+  readSessionFromCookie,
+} from "@/lib/tutor/session-cookie";
+import { getSessionStore } from "@/lib/tutor/session-store";
 import { getTutorService } from "@/lib/tutor/tutor-service";
 
 export async function POST(request: NextRequest) {
@@ -23,12 +28,22 @@ export async function POST(request: NextRequest) {
   }
 
   const service = getTutorService();
+  if (previousRunId && !service.getRun(previousRunId)) {
+    const cookieSession = readSessionFromCookie(request, previousRunId);
+    if (cookieSession) {
+      getSessionStore().restoreSession(cookieSession);
+    }
+  }
+
   const session = service.resetRun(previousRunId, {
     nextProblem,
     problemIndex,
   });
-  return NextResponse.json({
-    session,
-    providers: service.getProviderStatus(),
-  });
+  return attachSessionCookie(
+    NextResponse.json({
+      session,
+      providers: service.getProviderStatus(),
+    }),
+    session
+  );
 }

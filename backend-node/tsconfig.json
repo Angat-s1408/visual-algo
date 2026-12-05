@@ -10,7 +10,9 @@
     "resolveJsonModule": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["../src/*"]
+      "@/*": ["../src/*"],
+      "zod": ["./node_modules/zod"],
+      "@google/genai": ["./node_modules/@google/genai"]
     }
   },
   "include": ["src/**/*.ts", "tests/**/*.ts", "../src/lib/**/*.ts"],
