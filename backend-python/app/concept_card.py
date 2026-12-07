@@ -5,10 +5,10 @@ from __future__ import annotations
 from typing import Optional
 
 CHALLENGE_LIMITS = {
-    "maxTurns": 3,
-    "maxHints": 2,
+    "maxTurns": 5,
+    "maxHints": 4,
     "maxClarifications": 1,
-    "maxHintsAfterClarification": 1,
+    "maxHintsAfterClarification": 3,
 }
 
 UNDERSTANDING_LABELS = {

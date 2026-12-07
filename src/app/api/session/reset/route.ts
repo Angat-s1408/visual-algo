@@ -11,6 +11,7 @@ export async function POST(request: NextRequest) {
   let previousRunId: string | undefined;
   let nextProblem: boolean | undefined;
   let problemIndex: number | undefined;
+  let customQuestionInput;
   try {
     const body = await request.json().catch(() => ({}));
     const parsed = ResetRequestSchema.safeParse(body);
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest) {
     previousRunId = parsed.data.previousRunId;
     nextProblem = parsed.data.nextProblem;
     problemIndex = parsed.data.problemIndex;
+    customQuestionInput = parsed.data.customQuestion;
   } catch {
     previousRunId = undefined;
   }
@@ -35,10 +37,12 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const session = service.resetRun(previousRunId, {
-    nextProblem,
-    problemIndex,
-  });
+  const session = customQuestionInput
+    ? await service.createCustomRun(customQuestionInput, previousRunId)
+    : service.resetRun(previousRunId, {
+        nextProblem,
+        problemIndex,
+      });
   return attachSessionCookie(
     NextResponse.json({
       session,

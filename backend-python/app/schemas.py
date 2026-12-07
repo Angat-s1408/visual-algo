@@ -41,6 +41,8 @@ TutorActionTaken = Literal[
     "clarification",
     "hint_1",
     "hint_2",
+    "hint_3",
+    "hint_4",
     "nudge_no_hint",
     "redirect",
     "solution_reveal",
@@ -96,7 +98,7 @@ class TutorAssessment(BaseModel):
     explanationMode: ExplanationMode
     nextSocraticQuestion: Optional[str] = None
     tutorMessage: str = Field(min_length=1)
-    hintRecommendation: Literal["none", "hint_1", "hint_2"]
+    hintRecommendation: Literal["none", "hint_1", "hint_2", "hint_3", "hint_4"]
     solutionRecommendation: bool
     verifiedProgress: VerifiedProgress
     summaryDraft: Optional[AssessmentSummaryDraft] = None
@@ -110,6 +112,39 @@ class QuestionChecklist(BaseModel):
     hasBoundaryUpdates: bool = False
     hasFinalOutcome: bool = False
     hasInspectedCount: bool = False
+
+
+class CustomExecutionStep(BaseModel):
+    stepNumber: int
+    lineNumber: int
+    headline: str
+    explanation: str
+    variables: dict[str, str | int | float] = Field(default_factory=dict)
+    arrayValues: Optional[list[int]] = None
+    activeIndices: list[int] = Field(default_factory=list)
+    eliminatedIndices: list[int] = Field(default_factory=list)
+    foundIndex: Optional[int] = None
+    consoleOutput: Optional[str] = None
+
+
+class CustomQuestionSpec(BaseModel):
+    id: str
+    title: str
+    language: Literal["java", "concept"] = "java"
+    code: str
+    question: str
+    conceptSummary: str
+    checklistLabels: list[str]
+    steps: list[CustomExecutionStep]
+    finalOutput: str
+    finalAnswerMarkdown: str
+
+
+class CustomQuestionInput(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=140)
+    code: str = Field(default="", max_length=6000)
+    language: Literal["java", "concept"] = "java"
+    question: str = Field(default="", max_length=2000)
 
 
 class VisualizationState(BaseModel):
@@ -195,6 +230,7 @@ class TutorSessionState(BaseModel):
     explanationModesUsed: list[ExplanationMode]
     verifiedProgress: VerifiedProgress
     checklist: QuestionChecklist = Field(default_factory=QuestionChecklist)
+    customQuestion: Optional[CustomQuestionSpec] = None
     visualization: VisualizationState
     lastProviderMode: Optional[ProviderMode] = None
     lastProviderModel: Optional[str] = None
@@ -208,8 +244,14 @@ class TurnRequest(BaseModel):
     inputChannel: Literal["text", "control"] = "text"
 
 
+class CreateSessionRequest(BaseModel):
+    problemIndex: Optional[int] = Field(default=None, ge=0, le=100)
+    customQuestion: Optional[CustomQuestionInput] = None
+
+
 class ResetRequest(BaseModel):
     previousRunId: Optional[str] = Field(default=None, max_length=128)
     nextProblem: Optional[bool] = None
     problemIndex: Optional[int] = Field(default=None, ge=0, le=100)
+    customQuestion: Optional[CustomQuestionInput] = None
 

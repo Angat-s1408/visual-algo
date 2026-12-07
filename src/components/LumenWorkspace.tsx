@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
+  Code2,
   Eye,
   HelpCircle,
   Lightbulb,
@@ -16,14 +17,20 @@ import {
 import { CHALLENGE_LIMITS } from "@/lib/challenge/concept-card";
 import type {
   ConversationMessage,
+  CustomQuestionInput,
   TutorSessionState,
 } from "@/lib/tutor/schemas";
 import { ArrayVisualizer } from "@/components/ArrayVisualizer";
 import { ConceptCardPanel } from "@/components/ConceptCardPanel";
+import { CustomQuestionModal } from "@/components/CustomQuestionModal";
+import { JavaExecutionVisualizer } from "@/components/JavaExecutionVisualizer";
 import { LumenLogo } from "@/components/LumenLogo";
+import { LusionAmbientCanvas } from "@/components/LusionAmbientCanvas";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { UnderstandingSummaryCard } from "@/components/UnderstandingSummaryCard";
+import { VisualTraceDiagram } from "@/components/VisualTraceDiagram";
 import { WelcomeScreen } from "@/components/WelcomeScreen";
+import { updateSpotlightVars, resetCardMotionVars } from "@/lib/ui/spotlight";
 
 interface ProviderStatus {
   geminiConfigured: boolean;
@@ -41,14 +48,18 @@ function makeSubmissionId(): string {
   return `sub_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
-function actionLabel(msg: ConversationMessage): string | null {
+function actionLabel(msg: ConversationMessage, maxHints: number): string | null {
   switch (msg.actionTaken) {
     case "clarification":
       return "Neutral Clarification";
     case "hint_1":
-      return "Hint 1 of 2";
+      return `Hint 1 of ${maxHints}`;
     case "hint_2":
-      return "Hint 2 of 2";
+      return `Hint 2 of ${maxHints}`;
+    case "hint_3":
+      return `Hint 3 of ${maxHints}`;
+    case "hint_4":
+      return `Hint 4 of ${maxHints}`;
     case "nudge_no_hint":
       return "Guidance (Hint Limit Reached)";
     case "redirect":
@@ -69,9 +80,7 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
   const [isResetting, setIsResetting] = useState(false);
   const [inputValue, setInputValue] = useState("");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [autoAdvanceCountdown, setAutoAdvanceCountdown] = useState<
-    number | null
-  >(null);
+  const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
 
   const pendingSubmissionIdRef = useRef<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -81,27 +90,19 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [session?.messages.length, session?.status]);
 
-  // Automatically change to the next question shortly after a correct answer
-  useEffect(() => {
-    if (autoAdvanceCountdown === null) return;
-    if (autoAdvanceCountdown <= 0) {
-      setAutoAdvanceCountdown(null);
-      void handleStartNewRun(true);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setAutoAdvanceCountdown((prev) => (prev !== null ? prev - 1 : null));
-    }, 1000);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoAdvanceCountdown]);
-
-  async function startSession() {
+  async function startSession(customQuestion?: CustomQuestionInput) {
     setIsStarting(true);
     setErrorBanner(null);
-    setAutoAdvanceCountdown(null);
     try {
-      const res = await fetch("/api/session", { method: "POST" });
+      const res = await fetch("/api/session", {
+        method: "POST",
+        headers: customQuestion
+          ? { "Content-Type": "application/json" }
+          : undefined,
+        body: customQuestion
+          ? JSON.stringify({ customQuestion })
+          : undefined,
+      });
       const data = (await res.json()) as {
         session?: TutorSessionState;
         error?: string;
@@ -110,6 +111,7 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
         setErrorBanner(data.error || "Could not start a new learning run.");
         return;
       }
+      setIsCustomModalOpen(false);
       setSession(data.session);
     } catch {
       setErrorBanner("Network error while creating session. Please retry.");
@@ -118,8 +120,10 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
     }
   }
 
-  async function handleStartNewRun(nextProblem = false) {
-    setAutoAdvanceCountdown(null);
+  async function handleStartNewRun(
+    nextProblem = false,
+    customQuestion?: CustomQuestionInput
+  ) {
     setIsResetting(true);
     setErrorBanner(null);
     pendingSubmissionIdRef.current = null;
@@ -131,6 +135,7 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
         body: JSON.stringify({
           previousRunId: session?.runId,
           nextProblem,
+          ...(customQuestion ? { customQuestion } : {}),
         }),
       });
       const data = (await res.json()) as {
@@ -141,6 +146,7 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
         setErrorBanner(data.error || "Failed to reset the run.");
         return;
       }
+      setIsCustomModalOpen(false);
       setSession(data.session);
       setInputValue("");
       if (textareaRef.current) {
@@ -198,9 +204,6 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
 
       pendingSubmissionIdRef.current = null;
       setSession(data.session);
-      if (data.actionTaken === "completed_correct") {
-        setAutoAdvanceCountdown(3);
-      }
       if (args.inputChannel === "text") {
         setInputValue("");
         if (textareaRef.current) {
@@ -238,10 +241,19 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
 
   if (!session) {
     return (
-      <WelcomeScreen
-        onStart={() => void startSession()}
-        isStarting={isStarting}
-      />
+      <>
+        <WelcomeScreen
+          onStart={() => void startSession()}
+          onOpenCustom={() => setIsCustomModalOpen(true)}
+          isStarting={isStarting}
+        />
+        <CustomQuestionModal
+          isOpen={isCustomModalOpen}
+          isSubmitting={isStarting}
+          onClose={() => setIsCustomModalOpen(false)}
+          onSubmit={(customInput) => void startSession(customInput)}
+        />
+      </>
     );
   }
 
@@ -252,9 +264,11 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
     : CHALLENGE_LIMITS.maxHints;
 
   return (
-    <div className="min-h-screen text-[#202124]">
-      {/* Top Frosted Glass Workspace Header */}
-      <header className="sticky top-0 z-20 border-b border-[#EAEAEA]/80 bg-white/75 backdrop-blur-md">
+    <div className="relative min-h-screen text-[#202124]">
+      <LusionAmbientCanvas subtle />
+
+      {/* Top Frosted Glass Studio Header */}
+      <header className="sticky top-0 z-20 border-b border-[#EAEAEA]/80 bg-white/70 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <LumenLogo size="sm" />
 
@@ -262,14 +276,14 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span
               data-testid="turn-counter"
-              className="glass-card inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-mono text-[#202124]"
+              className="glass-card inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[#202124]"
             >
               <PlayCircle className="h-3.5 w-3.5 text-[#4A1028]" aria-hidden="true" />
               Turn {session.turnCount} / {CHALLENGE_LIMITS.maxTurns}
             </span>
             <span
               data-testid="hint-counter"
-              className="glass-card inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-mono text-[#202124]"
+              className="glass-card inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[#202124]"
             >
               <Lightbulb className="h-3.5 w-3.5 text-[#641B38]" aria-hidden="true" />
               Hints {session.hintCount} / {maxHints}
@@ -277,7 +291,7 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
             {session.clarificationUsed && (
               <span
                 data-testid="clarification-counter"
-                className="glass-card inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-mono text-[#747474]"
+                className="glass-card inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[#747474]"
               >
                 <HelpCircle className="h-3.5 w-3.5 text-[#C58A9F]" aria-hidden="true" />
                 Clarification Used
@@ -285,9 +299,18 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
             )}
             <button
               type="button"
-              onClick={() => void handleStartNewRun(isSolved)}
+              onClick={() => setIsCustomModalOpen(true)}
               disabled={isResetting || isSubmitting}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAEAEA] bg-white/90 px-3.5 py-1.5 font-semibold text-[#202124] shadow-2xs transition hover:border-[#4A1028] hover:text-[#4A1028] focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-50"
+              className="lusion-pill inline-flex items-center gap-1.5 rounded-full border border-[#C58A9F]/60 bg-[#FDF8FA]/90 px-4 py-1.5 font-semibold text-[#4A1028] shadow-2xs hover:bg-[#4A1028] hover:text-white focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-50"
+            >
+              <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Java / Custom
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleStartNewRun(false)}
+              disabled={isResetting || isSubmitting}
+              className="lusion-pill inline-flex items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-white/90 px-4 py-1.5 font-semibold text-[#202124] shadow-2xs hover:border-[#4A1028] hover:text-[#4A1028] focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Start New Run
@@ -297,13 +320,21 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
       </header>
 
       {/* Main Workspace: Full-Width Hero Visualization + Two-Column Guided Session */}
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-        {/* Prominent Full-Width Array Visualization Showcase */}
-        <ArrayVisualizer
-          visualization={session.visualization}
-          arrayValues={session.problem?.array}
-          targetValue={session.problem?.target}
-        />
+      <main className="relative z-10 mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+        {/* Prominent Full-Width Array or Animated Java Execution Showcase */}
+        {session.customQuestion ? (
+          <JavaExecutionVisualizer
+            customQuestion={session.customQuestion}
+            unlocked={isCompleted}
+          />
+        ) : (
+          <ArrayVisualizer
+            visualization={session.visualization}
+            arrayValues={session.problem?.array}
+            targetValue={session.problem?.target}
+            problem={session.problem}
+          />
+        )}
 
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left Section: Practice Problem + Checklist + Rules */}
@@ -311,45 +342,40 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
             <ConceptCardPanel
               problem={session.problem}
               checklist={session.checklist}
+              customQuestion={session.customQuestion}
             />
           </div>
 
           {/* Right Section: Guided Conversation + Input + Summary */}
           <div className="flex flex-col gap-5 lg:col-span-7">
-            {isSolved && autoAdvanceCountdown !== null && (
+            {isSolved && !session.customQuestion && (
               <div
                 role="status"
                 data-testid="next-question-banner"
-                className="glass-maroon flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-white"
+                className="glass-maroon lusion-bubble-in flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-white"
               >
                 <span className="inline-flex items-center gap-2 font-medium">
                   <CheckCircle2 className="h-4 w-4 text-[#C58A9F]" aria-hidden="true" />
-                  Correct! Loading next question in {autoAdvanceCountdown}s...
+                  Correct! Click Next Question whenever you are ready to continue.
                 </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAutoAdvanceCountdown(null)}
-                    className="rounded-lg border border-white/25 px-2.5 py-1 text-white/90 transition hover:bg-white/10"
-                  >
-                    Stay on Summary
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleStartNewRun(true)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1 font-semibold text-[#4A1028] transition hover:bg-[#FDF8FA]"
-                  >
-                    Next Question Now
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleStartNewRun(true)}
+                  disabled={isResetting}
+                  className="lusion-pill inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 font-semibold text-[#4A1028] transition hover:bg-[#FDF8FA] disabled:opacity-60"
+                >
+                  Next Question
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
               </div>
             )}
 
             {/* Conversation Panel */}
             <section
               aria-label="Guided Session"
-              className="glass-card flex flex-col rounded-2xl"
+              onPointerMove={(e) => updateSpotlightVars(e, 1.6)}
+              onPointerLeave={resetCardMotionVars}
+              className="glass-card lusion-card lusion-spotlight lusion-enter-delay-1 flex flex-col rounded-[24px]"
             >
               <div className="flex items-center justify-between border-b border-[#EAEAEA]/80 px-5 py-3.5">
                 <div className="flex items-center gap-2">
@@ -379,19 +405,19 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
               >
                 {session.messages.map((msg) => {
                   const isTutor = msg.role === "tutor";
-                  const tag = actionLabel(msg);
+                  const tag = actionLabel(msg, maxHints);
 
                   return (
                     <div
                       key={msg.id}
-                      className={`flex flex-col ${
+                      className={`lusion-bubble-in flex flex-col ${
                         isTutor ? "items-start" : "items-end"
                       }`}
                     >
                       <div
-                        className={`max-w-[92%] rounded-2xl px-4 py-3.5 sm:max-w-[85%] ${
+                        className={`max-w-[92%] rounded-2xl px-4 py-3.5 transition-transform duration-300 hover:-translate-y-0.5 sm:max-w-[88%] ${
                           isTutor
-                            ? "border border-[#EAEAEA]/90 bg-white/80 text-[#202124] shadow-2xs backdrop-blur-sm"
+                            ? "border border-[#EAEAEA]/90 bg-white/85 text-[#202124] shadow-2xs backdrop-blur-sm"
                             : "glass-maroon text-white"
                         }`}
                       >
@@ -413,13 +439,37 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
                         </div>
 
                         <MarkdownRenderer content={msg.content} inverted={!isTutor} />
+
+                        {!session.customQuestion &&
+                          isTutor &&
+                          (msg.actionTaken === "solution_reveal" ||
+                            msg.actionTaken === "completed_correct") && (
+                            <VisualTraceDiagram
+                              mode="solution"
+                              problem={session.problem}
+                              compact
+                            />
+                          )}
+                        {!session.customQuestion &&
+                          isTutor &&
+                          (msg.actionTaken === "hint_1" ||
+                            msg.actionTaken === "hint_2" ||
+                            msg.actionTaken === "hint_3" ||
+                            msg.actionTaken === "hint_4" ||
+                            msg.actionTaken === "clarification") && (
+                            <VisualTraceDiagram
+                              mode="progress"
+                              problem={session.problem}
+                              visualization={session.visualization}
+                            />
+                          )}
                       </div>
                     </div>
                   );
                 })}
 
                 {isSubmitting && (
-                  <div className="flex items-start">
+                  <div className="lusion-bubble-in flex items-start">
                     <div className="inline-flex items-center gap-2.5 rounded-2xl border border-[#EAEAEA] bg-white/85 px-4 py-3 text-xs text-[#747474] backdrop-blur-sm">
                       <Loader2
                         className="h-4 w-4 animate-spin text-[#4A1028]"
@@ -472,7 +522,7 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
                       )}
                       <button
                         type="button"
-                        onClick={() => void handleStartNewRun(isSolved)}
+                        onClick={() => void handleStartNewRun(false)}
                         disabled={isResetting}
                         className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold transition ${
                           isSolved
@@ -520,7 +570,7 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
                           })
                         }
                         disabled={isSubmitting || isCompleted}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAEAEA] bg-white/90 px-3.5 py-2 text-xs font-medium text-[#202124] transition hover:border-[#4A1028] hover:text-[#4A1028] focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-50"
+                        className="lusion-pill inline-flex items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-white/90 px-4 py-2 text-xs font-medium text-[#202124] hover:border-[#4A1028] hover:text-[#4A1028] focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-50"
                       >
                         <Eye className="h-3.5 w-3.5 text-[#641B38]" aria-hidden="true" />
                         Show Solution
@@ -529,7 +579,7 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
                       <button
                         type="submit"
                         disabled={isSubmitting || isCompleted}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[#4A1028] px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#641B38] focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-50"
+                        className="lusion-pill inline-flex items-center gap-2 rounded-full bg-[#4A1028] px-6 py-2.5 text-xs font-semibold text-white shadow-[0_8px_22px_rgba(74,16,40,0.2)] hover:bg-[#641B38] focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-50"
                       >
                         {isSubmitting ? "Submitting..." : "Submit Response"}
                         <Send className="h-3.5 w-3.5" aria-hidden="true" />
@@ -543,9 +593,11 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
             {isCompleted && session.summary && (
               <UnderstandingSummaryCard
                 summary={session.summary}
-                onStartNewRun={() => void handleStartNewRun(isSolved)}
+                onStartNewRun={() => void handleStartNewRun(false)}
                 onNextQuestion={
-                  isSolved ? () => void handleStartNewRun(true) : undefined
+                  isSolved && !session.customQuestion
+                    ? () => void handleStartNewRun(true)
+                    : undefined
                 }
                 solved={isSolved}
                 isResetting={isResetting}
@@ -554,6 +606,13 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
           </div>
         </div>
       </main>
+
+      <CustomQuestionModal
+        isOpen={isCustomModalOpen}
+        isSubmitting={isResetting}
+        onClose={() => setIsCustomModalOpen(false)}
+        onSubmit={(customInput) => void handleStartNewRun(false, customInput)}
+      />
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { UNDERSTANDING_LABELS } from "@/lib/challenge/concept-card";
 import type { UnderstandingSummary } from "@/lib/tutor/schemas";
+import { updateSpotlightVars, resetCardMotionVars } from "@/lib/ui/spotlight";
 
 interface UnderstandingSummaryCardProps {
   summary: UnderstandingSummary;
@@ -36,7 +37,9 @@ export function UnderstandingSummaryCard({
   return (
     <section
       aria-label="Understanding Summary"
-      className="glass-card overflow-hidden rounded-2xl"
+      onPointerMove={(e) => updateSpotlightVars(e, 2.0)}
+      onPointerLeave={resetCardMotionVars}
+      className="glass-card lusion-card lusion-spotlight lusion-enter overflow-hidden rounded-[24px]"
     >
       {/* Maroon Summary Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-[#4A1028] to-[#641B38] px-5 py-4 text-white">
@@ -65,7 +68,7 @@ export function UnderstandingSummaryCard({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-xl border border-[#EAEAEA]/80 bg-white/65 p-4 backdrop-blur-sm">
+          <div className="lusion-bubble-in rounded-xl border border-[#EAEAEA]/80 bg-white/75 p-4 backdrop-blur-sm transition-transform duration-300 hover:-translate-y-0.5">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[#4A1028]">
               What You Demonstrated
             </h3>
@@ -74,7 +77,10 @@ export function UnderstandingSummaryCard({
             </p>
           </div>
 
-          <div className="rounded-xl border border-[#EAEAEA]/80 bg-white/65 p-4 backdrop-blur-sm">
+          <div
+            style={{ animationDelay: "90ms" }}
+            className="lusion-bubble-in rounded-xl border border-[#EAEAEA]/80 bg-white/75 p-4 backdrop-blur-sm transition-transform duration-300 hover:-translate-y-0.5"
+          >
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[#641B38]">
               Observed Gap
             </h3>
@@ -97,7 +103,10 @@ export function UnderstandingSummaryCard({
           </div>
         )}
 
-        <div className="rounded-xl border border-[#C58A9F]/60 bg-[#FDF8FA]/85 p-4 backdrop-blur-sm">
+        <div
+          style={{ animationDelay: "160ms" }}
+          className="lusion-bubble-in rounded-xl border border-[#C58A9F]/60 bg-[#FDF8FA]/85 p-4 backdrop-blur-sm transition-transform duration-300 hover:-translate-y-0.5"
+        >
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#4A1028]">
             <Compass className="h-4 w-4" aria-hidden="true" />
             Recommended Next Learning Step
@@ -113,7 +122,7 @@ export function UnderstandingSummaryCard({
               type="button"
               onClick={onNextQuestion}
               disabled={isResetting}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#4A1028] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#641B38] focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-60"
+              className="lusion-pill inline-flex items-center gap-2 rounded-full bg-[#4A1028] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#641B38] focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-60"
             >
               {isResetting ? "Loading..." : "Next Question"}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -123,7 +132,7 @@ export function UnderstandingSummaryCard({
             type="button"
             onClick={onStartNewRun}
             disabled={isResetting}
-            className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-60 ${
+            className={`lusion-pill inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#C58A9F] disabled:opacity-60 ${
               solved && onNextQuestion
                 ? "border border-[#EAEAEA] bg-[#FFFFFF] text-[#202124] hover:border-[#4A1028] hover:text-[#4A1028]"
                 : "bg-[#4A1028] text-white hover:bg-[#641B38]"

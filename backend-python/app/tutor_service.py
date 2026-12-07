@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+from app.java_analyzer import build_deterministic_custom_question
 from app.providers import (
     AIProvider,
     FallbackTutorProvider,
@@ -12,7 +13,13 @@ from app.providers import (
     ProviderAssessOutput,
     ProviderError,
 )
-from app.schemas import TurnRequest, TutorActionTaken, TutorSessionState
+from app.schemas import (
+    CustomQuestionInput,
+    CustomQuestionSpec,
+    TurnRequest,
+    TutorActionTaken,
+    TutorSessionState,
+)
 from app.session_store import InMemorySessionStore
 from app.state_machine import (
     apply_tutor_transition,
@@ -42,8 +49,22 @@ class TutorService:
         self.fallback_provider = fallback_provider or FallbackTutorProvider()
         self.allow_fallback_on_provider_failure = allow_fallback_on_provider_failure
 
-    def create_run(self, problem_index: int = 0) -> TutorSessionState:
-        return self.session_store.create_session(problem_index)
+    def create_run(
+        self,
+        problem_index: int = 0,
+        custom_question: Optional[CustomQuestionSpec] = None,
+    ) -> TutorSessionState:
+        return self.session_store.create_session(problem_index, custom_question)
+
+    async def create_custom_run(
+        self,
+        inp: CustomQuestionInput,
+        previous_run_id: Optional[str] = None,
+    ) -> TutorSessionState:
+        if previous_run_id:
+            self.session_store.delete_session(previous_run_id)
+        spec = build_deterministic_custom_question(inp)
+        return self.session_store.create_session(0, spec)
 
     def get_run(self, run_id: str) -> TutorSessionState | None:
         return self.session_store.get_session(run_id)

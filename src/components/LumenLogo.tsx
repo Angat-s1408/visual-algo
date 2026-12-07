@@ -22,9 +22,9 @@ export function LumenLogo({
     size === "lg" ? "text-xl" : size === "sm" ? "text-sm" : "text-base";
 
   return (
-    <div className="inline-flex items-center gap-3">
+    <div className="group inline-flex items-center gap-3">
       <div
-        className={`relative flex shrink-0 items-center justify-center bg-[#4A1028] text-white shadow-[0_8px_20px_rgba(74,16,40,0.22)] ring-1 ring-[#C58A9F]/35 ${iconBox}`}
+        className={`lusion-float relative flex shrink-0 items-center justify-center bg-[#4A1028] text-white shadow-[0_8px_22px_rgba(74,16,40,0.24)] ring-1 ring-[#C58A9F]/35 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:rotate-3 ${iconBox}`}
         aria-hidden="true"
       >
         <svg

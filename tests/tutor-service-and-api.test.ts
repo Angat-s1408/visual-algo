@@ -264,7 +264,9 @@ describe("Next.js API Routes & Secret Safety", () => {
     expect(healthRes.status).toBe(200);
     expect(healthText).not.toContain("gemini-do-not-leak-999");
 
-    const createRes = await createSessionRoute();
+    const createRes = await createSessionRoute(
+      new NextRequest("http://localhost/api/session", { method: "POST" })
+    );
     const created = (await createRes.json()) as { session: { runId: string } };
     expect(createRes.status).toBe(201);
 

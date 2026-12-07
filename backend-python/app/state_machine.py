@@ -17,6 +17,7 @@ from app.concept_card import (
 from app.schemas import (
     ConversationMessage,
     CorrectnessAssessment,
+    CustomQuestionSpec,
     OfficialUnderstandingLabel,
     PracticeProblemSpec,
     ProviderMode,
@@ -59,7 +60,11 @@ def create_initial_visualization(
     )
 
 
-def create_new_session_state(run_id: str, problem_index: int = 0) -> TutorSessionState:
+def create_new_session_state(
+    run_id: str,
+    problem_index: int = 0,
+    custom_question: Optional[CustomQuestionSpec] = None,
+) -> TutorSessionState:
     now = _now_iso()
     prob = PracticeProblemSpec.model_validate(get_problem_by_index(problem_index))
     arr_str = ", ".join(str(x) for x in prob.array)
@@ -67,6 +72,37 @@ def create_new_session_state(run_id: str, problem_index: int = 0) -> TutorSessio
         "the final index"
         if prob.searchSuccessful
         else "why the search terminates (`low > high`)"
+    )
+    welcome_content = (
+        f"Let's trace **{custom_question.title}** together.\n\n{custom_question.question}\n\n"
+        "Explain the initial state, key step-by-step updates, and the final result (or click **Show Solution** to animate the full trace)."
+        if custom_question
+        else (
+            f"Welcome to LUMEN. Read the Concept Card and trace how Binary Search locates `{prob.target}` "
+            f"in `[{arr_str}]`.\n\n"
+            "In your explanation, include the initial `low` and `high`, each `mid` index and "
+            f"`array[mid]` value, how `low` or `high` updates, {outcome_desc}, and how many "
+            "middle elements were inspected."
+        )
+    )
+    init_vis = (
+        VisualizationState(
+            low=0,
+            high=max(
+                0,
+                len(custom_question.steps[0].arrayValues or prob.array) - 1
+                if custom_question.steps
+                else len(prob.array) - 1,
+            ),
+            mid=None,
+            eliminatedIndices=[],
+            foundIndex=None,
+            verifiedStepCount=0,
+            stageLabel=f"{custom_question.title} · Ready to trace",
+            solutionRevealed=False,
+        )
+        if custom_question
+        else create_initial_visualization(prob)
     )
     return TutorSessionState(
         runId=run_id,
@@ -85,13 +121,7 @@ def create_new_session_state(run_id: str, problem_index: int = 0) -> TutorSessio
             ConversationMessage(
                 id=f"msg-welcome-{run_id}",
                 role="tutor",
-                content=(
-                    f"Welcome to LUMEN. Read the Concept Card and trace how Binary Search locates `{prob.target}` "
-                    f"in `[{arr_str}]`.\n\n"
-                    "In your explanation, include the initial `low` and `high`, each `mid` index and "
-                    f"`array[mid]` value, how `low` or `high` updates, {outcome_desc}, and how many "
-                    "middle elements were inspected."
-                ),
+                content=welcome_content,
                 turnNumber=0,
                 createdAt=now,
             )
@@ -103,7 +133,8 @@ def create_new_session_state(run_id: str, problem_index: int = 0) -> TutorSessio
         explanationModesUsed=[],
         verifiedProgress=VerifiedProgress(),
         checklist=QuestionChecklist(),
-        visualization=create_initial_visualization(prob),
+        customQuestion=custom_question,
+        visualization=init_vis,
         lastProviderMode=None,
         lastProviderModel=None,
     )
@@ -205,6 +236,7 @@ def _sanitize_tutor_message_for_stage(
     action_taken: TutorActionTaken,
     assessment: TutorAssessment,
     problem: PracticeProblemSpec,
+    custom_question: Optional[CustomQuestionSpec] = None,
 ) -> str:
     trimmed = candidate_message.strip()
     initial_high = len(problem.array) - 1
@@ -212,6 +244,13 @@ def _sanitize_tutor_message_for_stage(
 
     if action_taken in ("completed_correct", "solution_reveal"):
         return trimmed
+
+    if custom_question is not None:
+        if trimmed:
+            return trimmed
+        if action_taken == "clarification":
+            return f"Could you walk through your trace for **{custom_question.title}** step by step?"
+        return f"Start from line {custom_question.steps[0].lineNumber if custom_question.steps else 1} and trace **{custom_question.title}**."
 
     if action_taken == "clarification":
         if (
@@ -249,8 +288,27 @@ def _sanitize_tutor_message_for_stage(
             )
         return trimmed
 
-    if action_taken == "hint_2":
+    if action_taken in ("hint_2", "hint_3", "hint_4"):
         if not trimmed or contains_premature_answer_leak(trimmed, True, problem):
+            iter2 = problem.iterations[1] if len(problem.iterations) > 1 else None
+            if action_taken == "hint_3" and iter2:
+                cmp2 = "<" if iter2.arrayMid < problem.target else ">"
+                update2 = (
+                    f"set `low = {iter2.nextLow}` (keeping `high = {iter2.nextHigh}`)"
+                    if iter2.arrayMid < problem.target
+                    else f"set `high = {iter2.nextHigh}` (keeping `low = {iter2.nextLow}`)"
+                )
+                return (
+                    f"In iteration 2 (`low = {iter2.low}, high = {iter2.high}`), `mid = {iter2.mid}` gives "
+                    f"`array[{iter2.mid}] = {iter2.arrayMid} {cmp2} {problem.target}`, so {update2}. "
+                    "Trace the next midpoint check and state the total middle elements inspected."
+                )
+            if action_taken == "hint_4" and iter2:
+                return (
+                    f"You have narrowed the range to `[{iter2.nextLow}..{iter2.nextHigh}]`. "
+                    f"Compute `mid = floor(({iter2.nextLow} + {iter2.nextHigh}) / 2)`, compare `array[mid]` "
+                    f"with `{problem.target}`, and state the final outcome and inspected count."
+                )
             if iter1:
                 cmp = "<" if iter1.arrayMid < problem.target else ">"
                 update_txt = (
@@ -593,6 +651,12 @@ def apply_tutor_transition(
         raise ValueError("SESSION_COMPLETED")
 
     problem = session.problem
+    custom_question = session.customQuestion
+    solution_markdown = (
+        custom_question.finalAnswerMarkdown
+        if custom_question is not None
+        else problem.referenceSolutionMarkdown
+    )
     now = _now_iso()
     ts = _now_ms()
     next_turn = session.turnCount + 1
@@ -653,7 +717,7 @@ def apply_tutor_transition(
         tutor_msg = ConversationMessage(
             id=f"msg-tutor-{next_turn}-{ts}",
             role="tutor",
-            content=problem.referenceSolutionMarkdown,
+            content=solution_markdown,
             turnNumber=next_turn,
             createdAt=now,
             actionTaken="solution_reveal",
@@ -741,7 +805,7 @@ def apply_tutor_transition(
                 problem=problem,
             )
             tutor_content = (
-                f"{redirect_text}\n\nSince all 3 learner turns are now used, "
+                f"{redirect_text}\n\nSince all {CHALLENGE_LIMITS['maxTurns']} learner turns are now used, "
                 f"here is the worked reference solution:\n\n{problem.referenceSolutionMarkdown}"
             )
             tutor_msg = ConversationMessage(
@@ -890,7 +954,7 @@ def apply_tutor_transition(
         tutor_msg = ConversationMessage(
             id=f"msg-tutor-{next_turn}-{ts}",
             role="tutor",
-            content=f"{intro}\n\n{problem.referenceSolutionMarkdown}",
+            content=f"{intro}\n\n{solution_markdown}",
             turnNumber=next_turn,
             createdAt=now,
             actionTaken="solution_reveal",
@@ -937,7 +1001,7 @@ def apply_tutor_transition(
         and assessment.hintRecommendation == "none"
     ):
         safe_clarification = _sanitize_tutor_message_for_stage(
-            assessment.tutorMessage, "clarification", assessment, problem
+            assessment.tutorMessage, "clarification", assessment, problem, custom_question
         )
         next_progress = _merge_verified_progress(
             session.verifiedProgress, assessment.verifiedProgress, False, False
@@ -974,7 +1038,7 @@ def apply_tutor_transition(
         )
         return next_session, "clarification"
 
-    # 6. Turns 1 or 2: Progressive Hint
+    # 6. Turns 1..4: Progressive Hint
     max_allowed_hints = (
         CHALLENGE_LIMITS["maxHintsAfterClarification"]
         if session.clarificationUsed
@@ -982,10 +1046,12 @@ def apply_tutor_transition(
     )
     can_give_hint = session.hintCount < max_allowed_hints
     next_hint_count = session.hintCount + 1 if can_give_hint else session.hintCount
+    clamped_hint = min(4, max(1, next_hint_count))
+    next_hint_rec = f"hint_{clamped_hint}"
     action_taken: TutorActionTaken = (
         "nudge_no_hint"
         if not can_give_hint
-        else ("hint_1" if next_hint_count == 1 else "hint_2")
+        else next_hint_rec  # type: ignore[assignment]
     )
 
     fallback_assessment = assessment or TutorAssessment(
@@ -1010,7 +1076,7 @@ def apply_tutor_transition(
         explanationMode="step_by_step",
         nextSocraticQuestion=None,
         tutorMessage="Please check the Concept Card and trace each step.",
-        hintRecommendation="hint_1" if next_hint_count == 1 else "hint_2",
+        hintRecommendation=next_hint_rec,  # type: ignore[arg-type]
         solutionRecommendation=False,
         verifiedProgress=session.verifiedProgress,
         summaryDraft=None,
@@ -1019,7 +1085,7 @@ def apply_tutor_transition(
     )
 
     safe_hint_message = _sanitize_tutor_message_for_stage(
-        fallback_assessment.tutorMessage, action_taken, fallback_assessment, problem
+        fallback_assessment.tutorMessage, action_taken, fallback_assessment, problem, custom_question
     )
     next_progress = _merge_verified_progress(
         session.verifiedProgress, fallback_assessment.verifiedProgress, False, False

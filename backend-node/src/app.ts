@@ -5,7 +5,11 @@ import express, {
   type Response,
 } from "express";
 import { ProviderError } from "@/lib/tutor/providers/types";
-import { ResetRequestSchema, TurnRequestSchema } from "@/lib/tutor/schemas";
+import {
+  CreateSessionRequestSchema,
+  ResetRequestSchema,
+  TurnRequestSchema,
+} from "@/lib/tutor/schemas";
 import { getTutorService, type TutorService } from "@/lib/tutor/tutor-service";
 
 export interface AppDependencies {
@@ -76,9 +80,19 @@ export function createApp(deps: AppDependencies = {}) {
     });
   });
 
-  app.post("/api/session", (_req: Request, res: Response) => {
+  app.post("/api/session", async (req: Request, res: Response) => {
+    const parsed = CreateSessionRequestSchema.safeParse(
+      req.body && Object.keys(req.body).length > 0 ? req.body : undefined
+    );
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid session creation payload." });
+      return;
+    }
+
     const service = resolveTutorService();
-    const session = service.createRun();
+    const session = parsed.data?.customQuestion
+      ? await service.createCustomRun(parsed.data.customQuestion)
+      : service.createRun(parsed.data?.problemIndex ?? 0);
     const providers = service.getProviderStatus();
     res.status(201).json({ session, providers });
   });
@@ -107,7 +121,7 @@ export function createApp(deps: AppDependencies = {}) {
     });
   });
 
-  app.post("/api/session/reset", (req: Request, res: Response) => {
+  app.post("/api/session/reset", async (req: Request, res: Response) => {
     const parsed = ResetRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ error: "Invalid reset request payload." });
@@ -115,10 +129,15 @@ export function createApp(deps: AppDependencies = {}) {
     }
 
     const service = resolveTutorService();
-    const session = service.resetRun(parsed.data.previousRunId, {
-      nextProblem: parsed.data.nextProblem,
-      problemIndex: parsed.data.problemIndex,
-    });
+    const session = parsed.data.customQuestion
+      ? await service.createCustomRun(
+          parsed.data.customQuestion,
+          parsed.data.previousRunId
+        )
+      : service.resetRun(parsed.data.previousRunId, {
+          nextProblem: parsed.data.nextProblem,
+          problemIndex: parsed.data.problemIndex,
+        });
     res.json({
       session,
       providers: service.getProviderStatus(),

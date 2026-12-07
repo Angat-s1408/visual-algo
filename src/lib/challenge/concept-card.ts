@@ -4,10 +4,10 @@
  */
 
 export const CHALLENGE_LIMITS = {
-  maxTurns: 3,
-  maxHints: 2,
+  maxTurns: 5,
+  maxHints: 4,
   maxClarifications: 1,
-  maxHintsAfterClarification: 1,
+  maxHintsAfterClarification: 3,
 } as const;
 
 export const UNDERSTANDING_LABELS = {

@@ -136,6 +136,108 @@ export function assessWithDeterministicFallback(
     };
   }
 
+  if (session.customQuestion) {
+    const custom = session.customQuestion;
+    const lower = raw.toLowerCase();
+    const outTokens = custom.finalOutput
+      .toLowerCase()
+      .split(/[^a-z0-9_-]+/)
+      .filter((t) => t.length >= 2);
+    const mentionsOutput =
+      outTokens.length > 0 && outTokens.every((t) => lower.includes(t));
+    const step1 = custom.steps[0];
+    const step2 = custom.steps[1] ?? step1;
+    const firstVarVals = step1
+      ? Object.entries(step1.variables).map(([k, v]) => `${k}`.toLowerCase())
+      : [];
+    const mentionsInit = firstVarVals.some((k) => lower.includes(k));
+    const mentionsProgress =
+      raw.length >= 25 &&
+      (/(step|loop|iteration|line|mid|left|right|max|sum|index|arr)/i.test(raw) ||
+        mentionsInit);
+    const hasFinal = mentionsOutput;
+    const isCorrect = hasFinal && mentionsProgress;
+    const willGiveHint2 = session.hintCount >= 1 && !session.clarificationUsed;
+
+    if (isCorrect) {
+      return {
+        responseClassification: "fully_correct",
+        correctnessAssessment: {
+          isFullyCorrect: true,
+          hasInitialBounds: true,
+          hasMidSequence465: true,
+          hasBoundaryUpdates: true,
+          hasFinalIndex5: true,
+          hasInspectedCount3: true,
+        },
+        reasoningEvidence: [raw],
+        correctReasoning: [
+          `Accurately traced ${custom.title} to ${custom.finalOutput}`,
+        ],
+        incorrectReasoning: [],
+        misconception: null,
+        missingKnowledge: [],
+        conceptualUnderstanding: "solid",
+        proceduralUnderstanding: "solid",
+        learnerStrengths: ["Complete step-by-step execution trace"],
+        recommendedTeachingStrategy: "summary_completion",
+        explanationMode: "step_by_step",
+        nextSocraticQuestion: null,
+        tutorMessage: `Excellent trace! You walked through **${custom.title}** accurately and arrived at \`${custom.finalOutput}\`. Check out the animated execution walkthrough above!`,
+        hintRecommendation: "none",
+        solutionRecommendation: false,
+        verifiedProgress: session.verifiedProgress,
+        summaryDraft: {
+          whyAssigned: `Completed the ${custom.title} trace accurately.`,
+          demonstratedUnderstanding: `Followed the execution flow through to ${custom.finalOutput}.`,
+          observedGap: "None observed.",
+          nextStepRecommendation:
+            "Replay the animated trace step-by-step or try another Java problem.",
+        },
+        assessmentConfidence: 0.85,
+        groundingStatus: "grounded",
+      };
+    }
+
+    const hintMsg = willGiveHint2
+      ? `Now look closely at line ${step2?.lineNumber ?? 1}: **${step2?.headline ?? "trace the main update"}**. Trace how the variables change from there to reach the final output.`
+      : `Good start! Begin from line ${step1?.lineNumber ?? 1} (${step1?.headline ?? "initial state"}), then walk through how the variables change on each iteration and state the final printed/returned value.`;
+
+    return {
+      responseClassification: mentionsInit || mentionsProgress ? "partially_correct" : "incorrect",
+      correctnessAssessment: {
+        isFullyCorrect: false,
+        hasInitialBounds: mentionsInit,
+        hasMidSequence465: mentionsProgress,
+        hasBoundaryUpdates: mentionsProgress && raw.length > 45,
+        hasFinalIndex5: hasFinal,
+        hasInspectedCount3: hasFinal && mentionsProgress,
+      },
+      reasoningEvidence: [raw],
+      correctReasoning: mentionsInit ? ["Identified initial variable state"] : [],
+      incorrectReasoning: ["Trace is missing intermediate updates or final output"],
+      misconception: null,
+      missingKnowledge: hasFinal ? ["Step-by-step updates"] : ["Final output"],
+      conceptualUnderstanding: mentionsProgress ? "partial" : "emerging",
+      proceduralUnderstanding: mentionsProgress ? "partial" : "emerging",
+      learnerStrengths: mentionsInit ? ["Noted initial setup"] : [],
+      recommendedTeachingStrategy: "step_by_step_guidance",
+      explanationMode: "step_by_step",
+      nextSocraticQuestion: "What is the next variable update and final output?",
+      tutorMessage: hintMsg,
+      hintRecommendation: (`hint_${Math.min(4, session.hintCount + 1)}`) as
+        | "hint_1"
+        | "hint_2"
+        | "hint_3"
+        | "hint_4",
+      solutionRecommendation: false,
+      verifiedProgress: session.verifiedProgress,
+      summaryDraft: null,
+      assessmentConfidence: 0.72,
+      groundingStatus: "grounded",
+    };
+  }
+
   const arrayValuesPattern = problem.array.join("|");
   const domainKeywords = new RegExp(
     `\\b(low|high|mid|middle|index|indices|array|arr|target|${problem.target}|${arrayValuesPattern}|binary|search|half|halves|element|elements|iteration|step|left|right|floor|compare|comparison)\\b`,
@@ -441,7 +543,11 @@ export function assessWithDeterministicFallback(
     nextSocraticQuestion:
       "What are the updated low and high boundaries and the next mid index?",
     tutorMessage,
-    hintRecommendation: willGiveHint2 ? "hint_2" : "hint_1",
+    hintRecommendation: (`hint_${Math.min(4, session.hintCount + 1)}`) as
+        | "hint_1"
+        | "hint_2"
+        | "hint_3"
+        | "hint_4",
     solutionRecommendation: false,
     verifiedProgress,
     summaryDraft: null,

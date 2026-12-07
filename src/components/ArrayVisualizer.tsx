@@ -1,29 +1,93 @@
 "use client";
 
-import React from "react";
-import { BarChart3, Crosshair } from "lucide-react";
-import { DEFAULT_PROBLEM } from "@/lib/challenge/concept-card";
+import React, { useEffect, useState } from "react";
+import {
+  BarChart3,
+  Crosshair,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+} from "lucide-react";
+import {
+  DEFAULT_PROBLEM,
+  type PracticeProblemSpec,
+} from "@/lib/challenge/concept-card";
 import type { VisualizationState } from "@/lib/tutor/schemas";
+import { updateSpotlightVars, resetCardMotionVars } from "@/lib/ui/spotlight";
 
 interface ArrayVisualizerProps {
   visualization: VisualizationState;
   arrayValues?: number[];
   targetValue?: number;
+  problem?: PracticeProblemSpec;
 }
 
 export function ArrayVisualizer({
   visualization,
   arrayValues = DEFAULT_PROBLEM.array,
   targetValue = DEFAULT_PROBLEM.target,
+  problem,
 }: ArrayVisualizerProps) {
-  const eliminatedSet = new Set(visualization.eliminatedIndices);
+  const iterations = problem?.iterations ?? [];
+  const isUnlocked =
+    (visualization.solutionRevealed || visualization.foundIndex !== null) &&
+    iterations.length > 0;
+
+  const [playIdx, setPlayIdx] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  useEffect(() => {
+    if (isUnlocked) {
+      setPlayIdx(0);
+      setIsPlaying(true);
+    } else {
+      setPlayIdx(0);
+      setIsPlaying(false);
+    }
+  }, [isUnlocked, problem?.id]);
+
+  useEffect(() => {
+    if (!isUnlocked || !isPlaying) return;
+    if (playIdx >= iterations.length - 1) {
+      setIsPlaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPlayIdx((prev) => Math.min(iterations.length - 1, prev + 1));
+    }, 1150);
+    return () => window.clearTimeout(timer);
+  }, [isUnlocked, isPlaying, playIdx, iterations.length]);
+
+  let activeVis = visualization;
+  if (isUnlocked && iterations[playIdx]) {
+    const it = iterations[playIdx];
+    const elim: number[] = [];
+    for (let i = 0; i < arrayValues.length; i += 1) {
+      if (i < it.low || i > it.high) elim.push(i);
+    }
+    activeVis = {
+      low: it.low,
+      high: it.high,
+      mid: it.mid,
+      eliminatedIndices: elim,
+      foundIndex: it.found ? it.mid : null,
+      verifiedStepCount: playIdx + 1,
+      stageLabel: `Step ${it.iteration} / ${iterations.length}: mid = ${it.mid} (arr[${it.mid}] = ${it.arrayMid})`,
+      solutionRevealed: visualization.solutionRevealed,
+    };
+  }
+
+  const eliminatedSet = new Set(activeVis.eliminatedIndices);
   const maxIndex = Math.max(1, arrayValues.length - 1);
-  const lowPct = Math.min(100, Math.max(0, (visualization.low / maxIndex) * 100));
-  const highPct = Math.min(100, Math.max(0, (visualization.high / maxIndex) * 100));
+  const lowPct = Math.min(100, Math.max(0, (activeVis.low / maxIndex) * 100));
+  const highPct = Math.min(100, Math.max(0, (activeVis.high / maxIndex) * 100));
   const midPct =
-    visualization.mid !== null
-      ? Math.min(100, Math.max(0, (visualization.mid / maxIndex) * 100))
+    activeVis.mid !== null
+      ? Math.min(100, Math.max(0, (activeVis.mid / maxIndex) * 100))
       : null;
+  const currentIteration = isUnlocked ? iterations[playIdx] : null;
 
   const colCount = arrayValues.length;
   const gridColsClass =
@@ -38,69 +102,135 @@ export function ArrayVisualizer({
   return (
     <section
       aria-label="Binary Search Array Visualization"
-      className="glass-card rounded-3xl p-6 sm:p-8"
+      onPointerMove={(e) => updateSpotlightVars(e, 1.8)}
+      onPointerLeave={resetCardMotionVars}
+      className="glass-card lusion-card lusion-spotlight lusion-enter rounded-[28px] p-6 sm:p-8"
     >
       {/* Top Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EAEAEA]/80 pb-5">
-        <div className="flex items-start gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#4A1028] text-white shadow-sm">
+      <div className="relative z-10 flex flex-wrap items-start justify-between gap-4 border-b border-[#EAEAEA]/80 pb-5">
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#4A1028] text-white shadow-[0_8px_22px_rgba(74,16,40,0.22)]">
             <BarChart3 className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#747474]">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#747474]">
               Search Range Explorer
             </h2>
-            <p className="mt-1 text-base font-semibold text-[#202124] sm:text-lg">
-              {visualization.stageLabel}
+            <p className="mt-1 text-lg font-semibold tracking-[-0.02em] text-[#202124] sm:text-xl">
+              {activeVis.stageLabel}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-          {visualization.mid !== null && (
-            <span className="rounded-xl bg-[#4A1028] px-3 py-1.5 font-semibold text-white shadow-sm">
-              mid = {visualization.mid} ({arrayValues[visualization.mid]})
+          {isUnlocked && (
+            <>
+              <button
+                type="button"
+                aria-label="Previous step"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setPlayIdx((prev) => Math.max(0, prev - 1));
+                }}
+                disabled={playIdx === 0}
+                className="lusion-pill flex h-8 w-8 items-center justify-center rounded-full border border-[#EAEAEA] bg-white text-[#202124] hover:border-[#4A1028] disabled:opacity-40"
+              >
+                <SkipBack className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (playIdx >= iterations.length - 1 && !isPlaying) {
+                    setPlayIdx(0);
+                    setIsPlaying(true);
+                  } else {
+                    setIsPlaying((prev) => !prev);
+                  }
+                }}
+                className="lusion-pill inline-flex items-center gap-1.5 rounded-full bg-[#4A1028] px-3.5 py-1.5 font-semibold text-white shadow-sm hover:bg-[#641B38]"
+              >
+                {isPlaying ? (
+                  <>
+                    <Pause className="h-3 w-3" aria-hidden="true" />
+                    Pause
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3 w-3" aria-hidden="true" />
+                    {playIdx >= iterations.length - 1 ? "Replay" : "Animate"}
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Next step"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setPlayIdx((prev) => Math.min(iterations.length - 1, prev + 1));
+                }}
+                disabled={playIdx >= iterations.length - 1}
+                className="lusion-pill flex h-8 w-8 items-center justify-center rounded-full border border-[#EAEAEA] bg-white text-[#202124] hover:border-[#4A1028] disabled:opacity-40"
+              >
+                <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Restart animation"
+                onClick={() => {
+                  setPlayIdx(0);
+                  setIsPlaying(true);
+                }}
+                className="lusion-pill inline-flex items-center gap-1 rounded-full border border-[#EAEAEA] bg-white px-2.5 py-1.5 font-semibold text-[#4A1028] hover:border-[#4A1028]"
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </>
+          )}
+          {activeVis.mid !== null && (
+            <span className="rounded-full bg-[#4A1028] px-3.5 py-1.5 font-semibold text-white shadow-sm">
+              mid = {activeVis.mid} ({arrayValues[activeVis.mid]})
             </span>
           )}
-          <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#C58A9F] bg-[#FDF8FA]/90 px-3 py-1.5 font-semibold text-[#4A1028]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C58A9F] bg-[#FDF8FA]/90 px-3.5 py-1.5 font-semibold text-[#4A1028]">
             <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
             target = {targetValue}
           </span>
         </div>
       </div>
 
-      {/* Large Interactive-Looking Array Tiles */}
+      {/* Large Sculptural Interactive Tiles */}
       <div
-        className={`mt-6 grid gap-3 ${gridColsClass}`}
+        className={`relative z-10 mt-6 grid gap-3 ${gridColsClass}`}
         role="list"
         aria-label="Array elements"
       >
         {arrayValues.map((value, idx) => {
           const isEliminated = eliminatedSet.has(idx);
-          const isFound = visualization.foundIndex === idx;
-          const isMid = visualization.mid === idx;
+          const isFound = activeVis.foundIndex === idx;
+          const isMid = activeVis.mid === idx;
           const isInRange =
-            idx >= visualization.low && idx <= visualization.high && !isEliminated;
-          const isLow = idx === visualization.low;
-          const isHigh = idx === visualization.high;
+            idx >= activeVis.low && idx <= activeVis.high && !isEliminated;
+          const isLow = idx === activeVis.low;
+          const isHigh = idx === activeVis.high;
 
           let cardClass =
             "border-[#EAEAEA] bg-white/85 text-[#202124] hover:-translate-y-0.5";
           if (isFound || isMid) {
             cardClass =
-              "glass-maroon text-white scale-[1.03] ring-2 ring-[#C58A9F] shadow-[0_14px_28px_rgba(74,16,40,0.24)]";
+              "glass-maroon lusion-pulse-ring text-white scale-[1.04] ring-2 ring-[#C58A9F] shadow-[0_14px_28px_rgba(74,16,40,0.28)]";
           } else if (isEliminated) {
             cardClass =
               "border-[#EAEAEA]/70 bg-[#F4F4F4]/60 text-[#747474]/60 opacity-60";
           } else if (isInRange) {
             cardClass =
-              "border-[#C58A9F] bg-white/95 text-[#202124] shadow-[0_6px_18px_rgba(74,16,40,0.06)] hover:-translate-y-0.5";
+              "border-[#C58A9F] bg-white/95 text-[#202124] shadow-[0_6px_18px_rgba(74,16,40,0.06)] hover:-translate-y-1.5 hover:shadow-[0_14px_26px_rgba(74,16,40,0.12)]";
           }
 
           return (
             <div
               key={idx}
               role="listitem"
+              style={{ animationDelay: `${idx * 45}ms` }}
               aria-label={`Index ${idx}, value ${value}${
                 isFound
                   ? ", target found"
@@ -110,18 +240,18 @@ export function ArrayVisualizer({
                       ? ", eliminated"
                       : ", active range"
               }`}
-              className={`relative flex min-h-[116px] flex-col items-center justify-between rounded-2xl border px-3 py-3.5 transition-all duration-300 sm:min-h-[132px] ${cardClass}`}
+              className={`lusion-bubble-in relative flex min-h-[124px] flex-col items-center justify-between rounded-2xl border px-3 py-4 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:min-h-[144px] ${cardClass}`}
             >
               <span
-                className={`font-mono text-[11px] font-medium ${
+                className={`font-mono text-[11px] font-medium tracking-wider ${
                   isFound || isMid ? "text-[#C58A9F]" : "text-[#747474]"
                 }`}
               >
-                idx {idx}
+                {String(idx).padStart(2, "0")}
               </span>
 
               <span
-                className={`my-1 font-mono text-2xl font-bold tracking-tight sm:text-3xl ${
+                className={`my-1 font-mono text-2xl font-bold tracking-tight sm:text-4xl ${
                   isEliminated ? "line-through decoration-[#747474]/60" : ""
                 }`}
               >
@@ -203,18 +333,56 @@ export function ArrayVisualizer({
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="rounded-lg bg-[#F5E9EE] px-2.5 py-1 font-mono font-semibold text-[#4A1028]">
-            Low ({visualization.low})
+            Low ({activeVis.low})
           </span>
 
           <span className="font-medium text-[#747474]">
-            Verified Steps: {visualization.verifiedStepCount}
+            Verified Steps: {activeVis.verifiedStepCount}
           </span>
 
           <span className="rounded-lg bg-[#F5E9EE] px-2.5 py-1 font-mono font-semibold text-[#4A1028]">
-            High ({visualization.high})
+            High ({activeVis.high})
           </span>
         </div>
       </div>
+
+      {/* Animated Step Decision & Timeline Scrubber when unlocked */}
+      {isUnlocked && currentIteration && (
+        <div
+          data-testid="visualizer-step-controls"
+          className="lusion-bubble-in relative z-10 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C58A9F]/55 bg-[#FDF8FA]/90 px-4 py-3"
+        >
+          <div className="text-xs">
+            <span className="font-mono font-bold text-[#4A1028]">
+              mid = floor(({currentIteration.low} + {currentIteration.high}) / 2) ={" "}
+              {currentIteration.mid}
+            </span>
+            <p className="mt-0.5 text-[#202124]">{currentIteration.decision}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {iterations.map((it, idx) => (
+              <button
+                key={it.iteration}
+                type="button"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setPlayIdx(idx);
+                }}
+                className={`lusion-pill rounded-full px-3 py-1 font-mono text-[11px] font-semibold transition-all ${
+                  idx === playIdx
+                    ? "bg-[#4A1028] text-white shadow-xs"
+                    : idx < playIdx
+                      ? "border border-[#C58A9F] bg-white text-[#4A1028]"
+                      : "border border-[#EAEAEA] bg-white text-[#747474]"
+                }`}
+              >
+                Step {it.iteration}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Compact Legend */}
       <div className="mt-4 flex flex-wrap items-center gap-5 text-xs text-[#747474]">

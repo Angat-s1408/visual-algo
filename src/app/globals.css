@@ -42,27 +42,190 @@ body {
 }
 
 .glass-card {
-  background: rgba(255, 255, 255, 0.76);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  border: 1px solid rgba(234, 234, 234, 0.9);
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid rgba(234, 234, 234, 0.92);
   box-shadow:
-    0 10px 30px rgba(74, 16, 40, 0.05),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 14px 36px rgba(74, 16, 40, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  transition:
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.35s ease;
 }
 
 .glass-maroon {
+  position: relative;
   background: linear-gradient(
-    145deg,
-    rgba(74, 16, 40, 0.95),
-    rgba(100, 27, 56, 0.92)
+    142deg,
+    rgba(74, 16, 40, 0.96),
+    rgba(100, 27, 56, 0.93)
   );
-  backdrop-filter: blur(16px) saturate(130%);
-  -webkit-backdrop-filter: blur(16px) saturate(130%);
-  border: 1px solid rgba(197, 138, 159, 0.28);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  border: 1px solid rgba(197, 138, 159, 0.34);
   box-shadow:
-    0 14px 34px rgba(74, 16, 40, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    0 20px 48px rgba(74, 16, 40, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition:
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lusion-card {
+  transform: perspective(1200px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  will-change: transform;
+}
+
+.lusion-card:hover {
+  box-shadow:
+    0 24px 54px rgba(74, 16, 40, 0.14),
+    0 0 0 1px rgba(197, 138, 159, 0.28);
+}
+
+.glass-maroon.lusion-card:hover {
+  box-shadow:
+    0 28px 64px rgba(74, 16, 40, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.lusion-spotlight {
+  position: relative;
+  overflow: hidden;
+}
+
+.lusion-spotlight::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    520px circle at var(--mx, 50%) var(--my, 30%),
+    rgba(197, 138, 159, 0.24),
+    transparent 60%
+  );
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.lusion-spotlight:hover::before {
+  opacity: 1;
+}
+
+.lusion-pill {
+  transition:
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.3s ease,
+    box-shadow 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.3s ease;
+}
+
+.lusion-pill:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.015);
+}
+
+.lusion-pill:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+@keyframes lusionReveal {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lusionBubbleIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lusionFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes lusionPulseRing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(197, 138, 159, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(197, 138, 159, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(197, 138, 159, 0);
+  }
+}
+
+@keyframes lusionCheckPop {
+  0% {
+    transform: scale(0.75);
+  }
+  60% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes lusionFlowDash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.lusion-enter {
+  animation: lusionReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lusion-enter-delay-1 {
+  animation: lusionReveal 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.lusion-enter-delay-2 {
+  animation: lusionReveal 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+}
+
+.lusion-enter-delay-3 {
+  animation: lusionReveal 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+}
+
+.lusion-bubble-in {
+  animation: lusionBubbleIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lusion-float {
+  animation: lusionFloat 5.2s ease-in-out infinite;
+}
+
+.lusion-pulse-ring {
+  animation: lusionPulseRing 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.lusion-check-pop {
+  animation: lusionCheckPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lusion-flow-dash {
+  stroke-dasharray: 6 8;
+  animation: lusionFlowDash 1.4s linear infinite;
 }
 
 code,

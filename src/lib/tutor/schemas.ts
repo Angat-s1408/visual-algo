@@ -93,7 +93,7 @@ export const TutorAssessmentSchema = z.object({
   explanationMode: ExplanationModeSchema,
   nextSocraticQuestion: z.string().nullable(),
   tutorMessage: z.string().min(1),
-  hintRecommendation: z.enum(["none", "hint_1", "hint_2"]),
+  hintRecommendation: z.enum(["none", "hint_1", "hint_2", "hint_3", "hint_4"]),
   solutionRecommendation: z.boolean(),
   verifiedProgress: VerifiedProgressSchema,
   summaryDraft: AssessmentSummaryDraftSchema.nullable(),
@@ -184,7 +184,7 @@ export const TUTOR_ASSESSMENT_JSON_SCHEMA = {
     tutorMessage: { type: "string" },
     hintRecommendation: {
       type: "string",
-      enum: ["none", "hint_1", "hint_2"],
+      enum: ["none", "hint_1", "hint_2", "hint_3", "hint_4"],
     },
     solutionRecommendation: { type: "boolean" },
     verifiedProgress: {
@@ -261,6 +261,8 @@ export type TutorActionTaken =
   | "clarification"
   | "hint_1"
   | "hint_2"
+  | "hint_3"
+  | "hint_4"
   | "nudge_no_hint"
   | "redirect"
   | "solution_reveal";
@@ -274,6 +276,41 @@ export interface QuestionChecklist {
   hasFinalOutcome: boolean;
   hasInspectedCount: boolean;
 }
+
+export interface CustomExecutionStep {
+  stepNumber: number;
+  lineNumber: number;
+  headline: string;
+  explanation: string;
+  variables: Record<string, string | number>;
+  arrayValues?: number[];
+  activeIndices?: number[];
+  eliminatedIndices?: number[];
+  foundIndex?: number | null;
+  consoleOutput?: string;
+}
+
+export interface CustomQuestionSpec {
+  id: string;
+  title: string;
+  language: "java" | "concept";
+  code: string;
+  question: string;
+  conceptSummary: string;
+  checklistLabels: string[];
+  steps: CustomExecutionStep[];
+  finalOutput: string;
+  finalAnswerMarkdown: string;
+}
+
+export const CustomQuestionInputSchema = z.object({
+  title: z.string().max(140).optional(),
+  code: z.string().max(6000).optional().default(""),
+  language: z.enum(["java", "concept"]).optional().default("java"),
+  question: z.string().max(2000).optional().default(""),
+});
+
+export type CustomQuestionInput = z.infer<typeof CustomQuestionInputSchema>;
 
 export interface VisualizationState {
   low: number;
@@ -330,6 +367,7 @@ export interface TutorSessionState {
   explanationModesUsed: ExplanationMode[];
   verifiedProgress: VerifiedProgress;
   checklist?: QuestionChecklist;
+  customQuestion?: CustomQuestionSpec;
   visualization: VisualizationState;
   lastProviderMode: ProviderMode | null;
   lastProviderModel: string | null;
@@ -345,8 +383,16 @@ export const TurnRequestSchema = z.object({
 
 export type TurnRequest = z.infer<typeof TurnRequestSchema>;
 
+export const CreateSessionRequestSchema = z
+  .object({
+    problemIndex: z.number().int().min(0).max(100).optional(),
+    customQuestion: CustomQuestionInputSchema.optional(),
+  })
+  .optional();
+
 export const ResetRequestSchema = z.object({
   previousRunId: z.string().max(128).optional(),
   nextProblem: z.boolean().optional(),
   problemIndex: z.number().int().min(0).max(100).optional(),
+  customQuestion: CustomQuestionInputSchema.optional(),
 });

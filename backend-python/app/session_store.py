@@ -7,9 +7,9 @@ import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Optional
 
-from app.schemas import TutorActionTaken, TutorSessionState
+from app.schemas import CustomQuestionSpec, TutorActionTaken, TutorSessionState
 from app.state_machine import create_new_session_state
 
 SESSION_TTL_SECONDS = 2 * 60 * 60
@@ -41,10 +41,14 @@ class InMemorySessionStore:
         for key in expired_keys:
             self._buckets.pop(key, None)
 
-    def create_session(self, problem_index: int = 0) -> TutorSessionState:
+    def create_session(
+        self,
+        problem_index: int = 0,
+        custom_question: Optional[CustomQuestionSpec] = None,
+    ) -> TutorSessionState:
         self._cleanup_expired()
         run_id = f"run_{uuid.uuid4()}"
-        session = create_new_session_state(run_id, problem_index)
+        session = create_new_session_state(run_id, problem_index, custom_question)
         self._buckets[run_id] = _SessionBucket(
             session=session,
             expires_at=time.monotonic() + SESSION_TTL_SECONDS,

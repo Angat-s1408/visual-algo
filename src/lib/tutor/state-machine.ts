@@ -8,6 +8,7 @@ import {
 } from "@/lib/challenge/concept-card";
 import type {
   ConversationMessage,
+  CustomQuestionSpec,
   OfficialUnderstandingLabel,
   ProviderMode,
   QuestionChecklist,
@@ -55,10 +56,28 @@ export function createInitialVisualization(
 
 export function createNewSessionState(
   runId: string,
-  problemIndex = 0
+  problemIndex = 0,
+  customQuestion?: CustomQuestionSpec
 ): TutorSessionState {
   const now = new Date().toISOString();
   const problem = getProblemByIndex(problemIndex);
+  const welcomeContent = customQuestion
+    ? `Let's trace **${customQuestion.title}** together.\n\n${customQuestion.question}\n\nExplain the initial state, key step-by-step updates, and the final result (or click **Show Solution** to animate the full trace).`
+    : `Welcome to LUMEN. Read the Concept Card and trace how Binary Search locates \`${problem.target}\` in \`[${problem.array.join(", ")}]\`.\n\nIn your explanation, include the initial \`low\` and \`high\`, each \`mid\` index and \`array[mid]\` value, how \`low\` or \`high\` updates, ${problem.searchSuccessful ? "the final index" : "why the search terminates (`low > high`)"}, and how many middle elements were inspected.`;
+
+  const initialVis = customQuestion
+    ? {
+        low: 0,
+        high: Math.max(0, (customQuestion.steps[0]?.arrayValues?.length ?? problem.array.length) - 1),
+        mid: null,
+        eliminatedIndices: [],
+        foundIndex: null,
+        verifiedStepCount: 0,
+        stageLabel: `${customQuestion.title} · Ready to trace`,
+        solutionRevealed: false,
+      }
+    : createInitialVisualization(problem);
+
   return {
     runId,
     problemIndex,
@@ -76,7 +95,7 @@ export function createNewSessionState(
       {
         id: `msg-welcome-${runId}`,
         role: "tutor",
-        content: `Welcome to LUMEN. Read the Concept Card and trace how Binary Search locates \`${problem.target}\` in \`[${problem.array.join(", ")}]\`.\n\nIn your explanation, include the initial \`low\` and \`high\`, each \`mid\` index and \`array[mid]\` value, how \`low\` or \`high\` updates, ${problem.searchSuccessful ? "the final index" : "why the search terminates (`low > high`)"}, and how many middle elements were inspected.`,
+        content: welcomeContent,
         turnNumber: 0,
         createdAt: now,
       },
@@ -88,7 +107,8 @@ export function createNewSessionState(
     explanationModesUsed: [],
     verifiedProgress: { ...INITIAL_VERIFIED_PROGRESS },
     checklist: { ...INITIAL_QUESTION_CHECKLIST },
-    visualization: createInitialVisualization(problem),
+    ...(customQuestion ? { customQuestion } : {}),
+    visualization: initialVis,
     lastProviderMode: null,
     lastProviderModel: null,
   };
@@ -202,7 +222,8 @@ function sanitizeTutorMessageForStage(
   candidateMessage: string,
   actionTaken: TutorActionTaken,
   assessment: TutorAssessment,
-  problem: PracticeProblemSpec
+  problem: PracticeProblemSpec,
+  customQuestion?: CustomQuestionSpec
 ): string {
   const trimmed = candidateMessage.trim();
   const initialHigh = problem.array.length - 1;
@@ -210,6 +231,30 @@ function sanitizeTutorMessageForStage(
 
   if (actionTaken === "completed_correct" || actionTaken === "solution_reveal") {
     return trimmed;
+  }
+
+  if (customQuestion) {
+    if (trimmed) return trimmed;
+    if (actionTaken === "clarification") {
+      return `Could you walk through your trace for **${customQuestion.title}** step by step, including initial variable values and how the state updates?`;
+    }
+    if (actionTaken === "hint_1") {
+      const step1 = customQuestion.steps[0];
+      return step1
+        ? `Start at line ${step1.lineNumber}: ${step1.headline}. Walk through what happens next on the first loop/condition check.`
+        : `Start from the initial variable values in **${customQuestion.title}** and trace the first execution step.`;
+    }
+    if (actionTaken === "hint_2" || actionTaken === "hint_3" || actionTaken === "hint_4") {
+      const stepIdx =
+        actionTaken === "hint_2" ? 1 : actionTaken === "hint_3" ? 2 : 3;
+      const targetStep =
+        customQuestion.steps[Math.min(stepIdx, customQuestion.steps.length - 1)] ??
+        customQuestion.steps[0];
+      return targetStep
+        ? `Look closely at line ${targetStep.lineNumber}: ${targetStep.headline}. Use that to trace the remaining steps to the final output.`
+        : `Trace the remaining state updates until the loop or condition terminates.`;
+    }
+    return `You have one final attempt remaining. Trace **${customQuestion.title}** from initial state to final output.`;
   }
 
   if (actionTaken === "clarification") {
@@ -237,8 +282,20 @@ function sanitizeTutorMessageForStage(
     return trimmed;
   }
 
-  if (actionTaken === "hint_2") {
+  if (actionTaken === "hint_2" || actionTaken === "hint_3" || actionTaken === "hint_4") {
     if (!trimmed || containsPrematureAnswerLeak(trimmed, true, problem)) {
+      const iter2 = problem.iterations[1];
+      if (actionTaken === "hint_3" && iter2) {
+        const cmp2 = iter2.arrayMid < problem.target ? "<" : ">";
+        const update2 =
+          iter2.arrayMid < problem.target
+            ? `set \`low = ${iter2.nextLow}\` (keeping \`high = ${iter2.nextHigh}\`)`
+            : `set \`high = ${iter2.nextHigh}\` (keeping \`low = ${iter2.nextLow}\`)`;
+        return `In iteration 2 (\`low = ${iter2.low}, high = ${iter2.high}\`), \`mid = ${iter2.mid}\` gives \`array[${iter2.mid}] = ${iter2.arrayMid} ${cmp2} ${problem.target}\`, so ${update2}. Trace the next midpoint check and state how many middle elements are inspected in total.`;
+      }
+      if (actionTaken === "hint_4" && iter2) {
+        return `You have narrowed the range to \`[${iter2.nextLow}..${iter2.nextHigh}]\`. Compute \`mid = floor((${iter2.nextLow} + ${iter2.nextHigh}) / 2)\`, compare \`array[mid]\` with \`${problem.target}\`, and state both the final outcome and the total count of middle elements inspected.`;
+      }
       if (iter1) {
         const cmp = iter1.arrayMid < problem.target ? "<" : ">";
         const updateTxt =
@@ -587,6 +644,10 @@ export function applyTutorTransition(input: TransitionInput): TransitionResult {
   }
 
   const problem = session.problem ?? DEFAULT_PROBLEM;
+  const customQuestion = session.customQuestion;
+  const solutionMarkdown = customQuestion
+    ? customQuestion.finalAnswerMarkdown
+    : problem.referenceSolutionMarkdown;
   const now = new Date().toISOString();
   const nextTurn = session.turnCount + 1;
   const trimmedInput = learnerMessage.trim();
@@ -644,7 +705,7 @@ export function applyTutorTransition(input: TransitionInput): TransitionResult {
     const tutorMsg: ConversationMessage = {
       id: `msg-tutor-${nextTurn}-${Date.now()}`,
       role: "tutor",
-      content: problem.referenceSolutionMarkdown,
+      content: solutionMarkdown,
       turnNumber: nextTurn,
       createdAt: now,
       actionTaken: "solution_reveal",
@@ -707,13 +768,18 @@ export function applyTutorTransition(input: TransitionInput): TransitionResult {
 
   if (isEmptyInput || isPromptInjection || isOffTopic) {
     const redirectText = isPromptInjection
-      ? `I can only guide you through the Binary Search Concept Card problem and cannot override tutoring rules, change roles, or reveal hidden instructions. Please share your step-by-step Binary Search trace for target \`${problem.target}\`, or use **Show Solution**.`
+      ? `I can only guide you through the current concept problem and cannot override tutoring rules, change roles, or reveal hidden instructions. Please share your step-by-step trace, or use **Show Solution**.`
       : isEmptyInput
-        ? `It looks like you submitted an empty response. Please share your step-by-step Binary Search trace for locating \`${problem.target}\` in \`[${problem.array.join(", ")}]\`.`
+        ? customQuestion
+          ? `It looks like you submitted an empty response. Please share your step-by-step trace for **${customQuestion.title}**.`
+          : `It looks like you submitted an empty response. Please share your step-by-step Binary Search trace for locating \`${problem.target}\` in \`[${problem.array.join(", ")}]\`.`
         : assessment?.tutorMessage?.trim() &&
-            !containsPrematureAnswerLeak(assessment.tutorMessage, false, problem)
+            (customQuestion ||
+              !containsPrematureAnswerLeak(assessment.tutorMessage, false, problem))
           ? assessment.tutorMessage.trim()
-          : `Let's stay focused on the Binary Search practice problem: target \`${problem.target}\` in \`[${problem.array.join(", ")}]\`. Try starting with the initial \`low\` and \`high\` indices and calculating the first \`mid\`.`;
+          : customQuestion
+            ? `Let's stay focused on **${customQuestion.title}**. Start with the initial variable values and trace step by step.`
+            : `Let's stay focused on the Binary Search practice problem: target \`${problem.target}\` in \`[${problem.array.join(", ")}]\`. Try starting with the initial \`low\` and \`high\` indices and calculating the first \`mid\`.`;
 
     if (nextTurn >= CHALLENGE_LIMITS.maxTurns) {
       const label = UNDERSTANDING_LABELS.GETTING_STARTED;
@@ -737,7 +803,7 @@ export function applyTutorTransition(input: TransitionInput): TransitionResult {
         problem,
       });
 
-      const tutorContent = `${redirectText}\n\nSince all 3 learner turns are now used, here is the worked reference solution:\n\n${problem.referenceSolutionMarkdown}`;
+      const tutorContent = `${redirectText}\n\nSince all ${CHALLENGE_LIMITS.maxTurns} learner turns are now used, here is the worked reference solution:\n\n${solutionMarkdown}`;
       const tutorMsg: ConversationMessage = {
         id: `msg-tutor-${nextTurn}-${Date.now()}`,
         role: "tutor",
@@ -844,7 +910,9 @@ export function applyTutorTransition(input: TransitionInput): TransitionResult {
 
     const tutorText =
       assessment.tutorMessage.trim() ||
-      `Well reasoned! You correctly traced the search bounds, midpoint sequence (${problem.midSequence.join(", ")}), and inspected ${problem.middleElementsInspected} middle elements.`;
+      (customQuestion
+        ? `Well reasoned! You accurately traced **${customQuestion.title}** through to \`${customQuestion.finalOutput}\`.`
+        : `Well reasoned! You correctly traced the search bounds, midpoint sequence (${problem.midSequence.join(", ")}), and inspected ${problem.middleElementsInspected} middle elements.`);
 
     const tutorMsg: ConversationMessage = {
       id: `msg-tutor-${nextTurn}-${Date.now()}`,
@@ -927,7 +995,7 @@ export function applyTutorTransition(input: TransitionInput): TransitionResult {
     const tutorMsg: ConversationMessage = {
       id: `msg-tutor-${nextTurn}-${Date.now()}`,
       role: "tutor",
-      content: `${intro}\n\n${problem.referenceSolutionMarkdown}`,
+      content: `${intro}\n\n${solutionMarkdown}`,
       turnNumber: nextTurn,
       createdAt: now,
       actionTaken: "solution_reveal",
@@ -995,7 +1063,8 @@ export function applyTutorTransition(input: TransitionInput): TransitionResult {
       assessment.tutorMessage,
       "clarification",
       assessment,
-      problem
+      problem,
+      customQuestion
     );
 
     const nextProgress = mergeVerifiedProgress(
@@ -1055,18 +1124,22 @@ export function applyTutorTransition(input: TransitionInput): TransitionResult {
     };
   }
 
-  // 6. Turns 1 or 2: Progressive Hint
+  // 6. Turns 1..4: Progressive Hint
   const maxAllowedHints = session.clarificationUsed
     ? CHALLENGE_LIMITS.maxHintsAfterClarification
     : CHALLENGE_LIMITS.maxHints;
 
   const canGiveHint = session.hintCount < maxAllowedHints;
   const nextHintCount = canGiveHint ? session.hintCount + 1 : session.hintCount;
+  const clampedHintIndex = Math.min(4, Math.max(1, nextHintCount));
+  const nextHintRec = (`hint_${clampedHintIndex}`) as
+    | "hint_1"
+    | "hint_2"
+    | "hint_3"
+    | "hint_4";
   const actionTaken: TutorActionTaken = !canGiveHint
     ? "nudge_no_hint"
-    : nextHintCount === 1
-      ? "hint_1"
-      : "hint_2";
+    : nextHintRec;
 
   const fallbackAssessment: TutorAssessment = assessment ?? {
     responseClassification: "incorrect",
@@ -1090,7 +1163,7 @@ export function applyTutorTransition(input: TransitionInput): TransitionResult {
     explanationMode: "step_by_step",
     nextSocraticQuestion: null,
     tutorMessage: "",
-    hintRecommendation: nextHintCount === 1 ? "hint_1" : "hint_2",
+    hintRecommendation: nextHintRec,
     solutionRecommendation: false,
     verifiedProgress: session.verifiedProgress,
     summaryDraft: null,
@@ -1102,7 +1175,8 @@ export function applyTutorTransition(input: TransitionInput): TransitionResult {
     fallbackAssessment.tutorMessage,
     actionTaken,
     fallbackAssessment,
-    problem
+    problem,
+    customQuestion
   );
 
   const nextProgress = mergeVerifiedProgress(

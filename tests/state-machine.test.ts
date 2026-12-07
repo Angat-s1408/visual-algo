@@ -142,7 +142,7 @@ describe("TutorStateMachine — All Challenge Scenarios", () => {
     expect(t2.nextSession.understandingLabel).toBe(UNDERSTANDING_LABELS.DEVELOPING);
   });
 
-  it("Scenario 3, 10, 11: Incorrect/partial answers through Turn 3 enforce max hints (2) & max turns (3)", () => {
+  it("Scenario 3, 10, 11: Incorrect/partial answers through Turn 5 enforce max hints (4) & max turns (5)", () => {
     const s0 = createNewSessionState("run_3");
 
     const t1 = applyTutorTransition({
@@ -160,7 +160,7 @@ describe("TutorStateMachine — All Challenge Scenarios", () => {
     const t2 = applyTutorTransition({
       session: t1.nextSession,
       action: "submit_response",
-      learnerMessage: "First mid is 4, value 23, go right, ends at 5.",
+      learnerMessage: "First mid is 4, value 23, go right.",
       inputChannel: "text",
       assessment: makeAssessment({
         responseClassification: "partially_correct",
@@ -176,25 +176,57 @@ describe("TutorStateMachine — All Challenge Scenarios", () => {
     const t3 = applyTutorTransition({
       session: t2.nextSession,
       action: "submit_response",
+      learnerMessage: "Maybe mid 6 is 38?",
+      inputChannel: "text",
+      assessment: makeAssessment({
+        responseClassification: "partially_correct",
+        hintRecommendation: "hint_3",
+      }),
+      providerMode: "gemini",
+      providerModel: "gemini-4-hydrogen",
+    });
+    expect(t3.actionTaken).toBe("hint_3");
+    expect(t3.nextSession.hintCount).toBe(3);
+    expect(t3.nextSession.status).toBe("active");
+
+    const t4 = applyTutorTransition({
+      session: t3.nextSession,
+      action: "submit_response",
+      learnerMessage: "Set high = 5?",
+      inputChannel: "text",
+      assessment: makeAssessment({
+        responseClassification: "partially_correct",
+        hintRecommendation: "hint_4",
+      }),
+      providerMode: "gemini",
+      providerModel: "gemini-4-hydrogen",
+    });
+    expect(t4.actionTaken).toBe("hint_4");
+    expect(t4.nextSession.hintCount).toBe(4);
+    expect(t4.nextSession.status).toBe("active");
+
+    const t5 = applyTutorTransition({
+      session: t4.nextSession,
+      action: "submit_response",
       learnerMessage: "Still confused, maybe mid is 7?",
       inputChannel: "text",
       assessment: makeAssessment({ responseClassification: "incorrect" }),
       providerMode: "gemini",
       providerModel: "gemini-4-hydrogen",
     });
-    expect(t3.actionTaken).toBe("solution_reveal");
-    expect(t3.nextSession.status).toBe("completed");
-    expect(t3.nextSession.turnCount).toBe(3);
-    expect(t3.nextSession.hintCount).toBe(2);
-    expect(t3.nextSession.solutionRevealed).toBe(true);
-    expect(t3.nextSession.understandingLabel).toBe(
+    expect(t5.actionTaken).toBe("solution_reveal");
+    expect(t5.nextSession.status).toBe("completed");
+    expect(t5.nextSession.turnCount).toBe(5);
+    expect(t5.nextSession.hintCount).toBe(4);
+    expect(t5.nextSession.solutionRevealed).toBe(true);
+    expect(t5.nextSession.understandingLabel).toBe(
       UNDERSTANDING_LABELS.GETTING_STARTED
     );
-    expect(t3.nextSession.visualization.foundIndex).toBe(5);
+    expect(t5.nextSession.visualization.foundIndex).toBe(5);
 
     expect(() =>
       applyTutorTransition({
-        session: t3.nextSession,
+        session: t5.nextSession,
         action: "submit_response",
         learnerMessage: "Wait one more try",
         inputChannel: "text",

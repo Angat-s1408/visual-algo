@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app.providers import ProviderError
-from app.schemas import ResetRequest, TurnRequest
+from app.schemas import CreateSessionRequest, ResetRequest, TurnRequest
 from app.tutor_service import TutorService
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -59,8 +59,27 @@ def create_app(tutor_service: Optional[TutorService] = None) -> FastAPI:
         }
 
     @app.post("/api/session", status_code=201)
-    async def create_session() -> JSONResponse:
-        session = service.create_run()
+    async def create_session(request: Request) -> JSONResponse:
+        raw_body = await request.body()
+        custom_input = None
+        problem_index = 0
+        if raw_body:
+            try:
+                payload = json.loads(raw_body)
+            except json.JSONDecodeError:
+                return JSONResponse(status_code=400, content={"error": "Malformed JSON request body."})
+            try:
+                parsed = CreateSessionRequest.model_validate(payload if isinstance(payload, dict) else {})
+            except ValidationError:
+                return JSONResponse(status_code=400, content={"error": "Invalid session creation payload."})
+            custom_input = parsed.customQuestion
+            problem_index = parsed.problemIndex if parsed.problemIndex is not None else 0
+
+        session = (
+            await service.create_custom_run(custom_input)
+            if custom_input is not None
+            else service.create_run(problem_index)
+        )
         providers = service.get_provider_status()
         return JSONResponse(
             status_code=201,
@@ -110,10 +129,14 @@ def create_app(tutor_service: Optional[TutorService] = None) -> FastAPI:
                 content={"error": "Invalid reset request payload."},
             )
 
-        session = service.reset_run(
-            parsed.previousRunId,
-            next_problem=parsed.nextProblem,
-            problem_index=parsed.problemIndex,
+        session = (
+            await service.create_custom_run(parsed.customQuestion, parsed.previousRunId)
+            if parsed.customQuestion is not None
+            else service.reset_run(
+                parsed.previousRunId,
+                next_problem=parsed.nextProblem,
+                problem_index=parsed.problemIndex,
+            )
         )
         return JSONResponse(
             status_code=200,

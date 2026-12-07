@@ -1,7 +1,13 @@
 import type { AIProvider, ProviderAssessOutput } from "@/lib/tutor/providers/types";
 import { GeminiProvider } from "@/lib/tutor/providers/gemini";
 import { FallbackTutorProvider } from "@/lib/tutor/providers/fallback-tutor";
-import type { TurnRequest, TutorSessionState } from "@/lib/tutor/schemas";
+import { buildDeterministicCustomQuestion } from "@/lib/challenge/java-analyzer";
+import type {
+  CustomQuestionInput,
+  CustomQuestionSpec,
+  TurnRequest,
+  TutorSessionState,
+} from "@/lib/tutor/schemas";
 import {
   getSessionStore,
   type InMemorySessionStore,
@@ -39,8 +45,25 @@ export class TutorService {
       deps.allowFallbackOnProviderFailure ?? true;
   }
 
-  createRun(problemIndex = 0): TutorSessionState {
-    return this.sessionStore.createSession(problemIndex);
+  createRun(
+    problemIndex = 0,
+    customQuestion?: CustomQuestionSpec
+  ): TutorSessionState {
+    return this.sessionStore.createSession(problemIndex, customQuestion);
+  }
+
+  async createCustomRun(
+    input: CustomQuestionInput,
+    previousRunId?: string
+  ): Promise<TutorSessionState> {
+    if (previousRunId) {
+      this.sessionStore.deleteSession(previousRunId);
+    }
+    const spec =
+      this.primaryProvider instanceof GeminiProvider
+        ? await this.primaryProvider.analyzeCustomQuestion(input)
+        : buildDeterministicCustomQuestion(input);
+    return this.sessionStore.createSession(0, spec);
   }
 
   getRun(runId: string): TutorSessionState | null {

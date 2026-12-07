@@ -350,6 +350,83 @@ def assess_with_deterministic_fallback(
             groundingStatus="grounded",
         )
 
+    if session.customQuestion is not None:
+        custom = session.customQuestion
+        lower = raw.lower()
+        tokens = [t for t in re.split(r"[^a-z0-9_-]+", custom.finalOutput.lower()) if len(t) >= 2]
+        mentions_output = bool(tokens) and all(t in lower for t in tokens)
+        step1 = custom.steps[0] if custom.steps else None
+        step2 = custom.steps[1] if len(custom.steps) > 1 else step1
+        mentions_init = bool(step1 and any(str(k).lower() in lower for k in step1.variables.keys()))
+        mentions_progress = len(raw) >= 25 and (
+            bool(re.search(r"step|loop|iteration|line|mid|left|right|max|sum|index|arr", raw, re.I))
+            or mentions_init
+        )
+        will_give_hint2 = session.hintCount >= 1 and not session.clarificationUsed
+        if mentions_output and mentions_progress:
+            return TutorAssessment(
+                responseClassification="fully_correct",
+                correctnessAssessment=CorrectnessAssessment(
+                    isFullyCorrect=True,
+                    hasInitialBounds=True,
+                    hasMidSequence465=True,
+                    hasBoundaryUpdates=True,
+                    hasFinalIndex5=True,
+                    hasInspectedCount3=True,
+                ),
+                reasoningEvidence=[raw],
+                correctReasoning=[f"Accurately traced {custom.title} to {custom.finalOutput}"],
+                incorrectReasoning=[],
+                misconception=None,
+                missingKnowledge=[],
+                conceptualUnderstanding="solid",
+                proceduralUnderstanding="solid",
+                learnerStrengths=["Complete step-by-step trace"],
+                recommendedTeachingStrategy="summary_completion",
+                explanationMode="step_by_step",
+                nextSocraticQuestion=None,
+                tutorMessage=f"Excellent trace! You walked through **{custom.title}** accurately and arrived at `{custom.finalOutput}`.",
+                hintRecommendation="none",
+                solutionRecommendation=False,
+                verifiedProgress=session.verifiedProgress,
+                summaryDraft=None,
+                assessmentConfidence=0.85,
+                groundingStatus="grounded",
+            )
+        return TutorAssessment(
+            responseClassification="partially_correct" if (mentions_init or mentions_progress) else "incorrect",
+            correctnessAssessment=CorrectnessAssessment(
+                isFullyCorrect=False,
+                hasInitialBounds=mentions_init,
+                hasMidSequence465=mentions_progress,
+                hasBoundaryUpdates=mentions_progress and len(raw) > 45,
+                hasFinalIndex5=mentions_output,
+                hasInspectedCount3=mentions_output and mentions_progress,
+            ),
+            reasoningEvidence=[raw],
+            correctReasoning=["Identified initial setup"] if mentions_init else [],
+            incorrectReasoning=["Missing intermediate updates or final output"],
+            misconception=None,
+            missingKnowledge=[] if mentions_output else ["Final output"],
+            conceptualUnderstanding="partial" if mentions_progress else "emerging",
+            proceduralUnderstanding="partial" if mentions_progress else "emerging",
+            learnerStrengths=["Noted initial setup"] if mentions_init else [],
+            recommendedTeachingStrategy="step_by_step_guidance",
+            explanationMode="step_by_step",
+            nextSocraticQuestion="What is the next variable update and final output?",
+            tutorMessage=(
+                f"Look closely at line {step2.lineNumber if step2 else 1}: **{step2.headline if step2 else 'main update'}**. Trace from there to the final output."
+                if will_give_hint2
+                else f"Start at line {step1.lineNumber if step1 else 1} ({step1.headline if step1 else 'initial state'}), trace each iteration, and give the final output."
+            ),
+            hintRecommendation=f"hint_{min(4, session.hintCount + 1)}",  # type: ignore[arg-type]
+            solutionRecommendation=False,
+            verifiedProgress=session.verifiedProgress,
+            summaryDraft=None,
+            assessmentConfidence=0.72,
+            groundingStatus="grounded",
+        )
+
     arr_vals = "|".join(str(x) for x in problem.array)
     domain_keywords = re.compile(
         rf"\b(low|high|mid|middle|index|indices|array|arr|target|{problem.target}|{arr_vals}|"
@@ -715,7 +792,7 @@ def assess_with_deterministic_fallback(
         explanationMode="step_by_step" if will_give_hint2 else "visual",
         nextSocraticQuestion="What are the updated low and high boundaries and the next mid index?",
         tutorMessage=tutor_message,
-        hintRecommendation="hint_2" if will_give_hint2 else "hint_1",
+        hintRecommendation=f"hint_{min(4, session.hintCount + 1)}",  # type: ignore[arg-type]
         solutionRecommendation=False,
         verifiedProgress=verified_progress,
         summaryDraft=None,

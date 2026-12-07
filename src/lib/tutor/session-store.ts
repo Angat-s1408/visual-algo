@@ -1,5 +1,9 @@
 import crypto from "node:crypto";
-import type { TutorActionTaken, TutorSessionState } from "@/lib/tutor/schemas";
+import type {
+  CustomQuestionSpec,
+  TutorActionTaken,
+  TutorSessionState,
+} from "@/lib/tutor/schemas";
 import { createNewSessionState } from "@/lib/tutor/state-machine";
 
 export interface TurnExecutionResult {
@@ -30,10 +34,13 @@ export class InMemorySessionStore {
     }
   }
 
-  createSession(problemIndex = 0): TutorSessionState {
+  createSession(
+    problemIndex = 0,
+    customQuestion?: CustomQuestionSpec
+  ): TutorSessionState {
     this.cleanupExpired();
     const runId = `run_${crypto.randomUUID()}`;
-    const session = createNewSessionState(runId, problemIndex);
+    const session = createNewSessionState(runId, problemIndex, customQuestion);
     this.buckets.set(runId, {
       session,
       expiresAt: Date.now() + SESSION_TTL_MS,

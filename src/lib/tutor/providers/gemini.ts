@@ -1,7 +1,11 @@
 import { GoogleGenAI } from "@google/genai";
+import { z } from "zod";
+import { buildDeterministicCustomQuestion } from "@/lib/challenge/java-analyzer";
 import { buildTutorPromptMessages } from "@/lib/tutor/prompt-builder";
 import {
   TutorAssessmentSchema,
+  type CustomQuestionInput,
+  type CustomQuestionSpec,
   type TutorAssessment,
 } from "@/lib/tutor/schemas";
 import {
@@ -167,6 +171,100 @@ export class GeminiProvider implements AIProvider {
       lastError ??
       new ProviderError("Gemini API request failed.", "UPSTREAM_ERROR")
     );
+  }
+
+  /**
+   * Uses Gemini to analyze an arbitrary Java code snippet or custom question
+   * into an animated step-by-step execution trace, falling back cleanly to the
+   * deterministic Java analyzer when unavailable or unconfigured.
+   */
+  async analyzeCustomQuestion(
+    input: CustomQuestionInput
+  ): Promise<CustomQuestionSpec> {
+    const fallbackSpec = buildDeterministicCustomQuestion(input);
+    const { apiKey, model, timeoutMs } = this.resolveSettings();
+    if (!apiKey) {
+      return fallbackSpec;
+    }
+
+    const client: GeminiClientLike = this.config.clientFactory
+      ? this.config.clientFactory({ apiKey, timeoutMs })
+      : (new GoogleGenAI({
+          apiKey,
+          httpOptions: { timeout: timeoutMs },
+        }) as unknown as GeminiClientLike);
+
+    const CustomSpecSchema = z.object({
+      title: z.string().min(1),
+      conceptSummary: z.string().min(1),
+      checklistLabels: z.array(z.string().min(1)).min(3).max(5),
+      finalOutput: z.string().min(1),
+      finalAnswerMarkdown: z.string().min(1),
+      steps: z
+        .array(
+          z.object({
+            stepNumber: z.number().int().min(1),
+            lineNumber: z.number().int().min(1),
+            headline: z.string().min(1),
+            explanation: z.string().min(1),
+            variables: z.record(z.string(), z.union([z.string(), z.number()])),
+            arrayValues: z.array(z.number()).optional(),
+            activeIndices: z.array(z.number().int()).optional(),
+            eliminatedIndices: z.array(z.number().int()).optional(),
+            foundIndex: z.number().int().nullable().optional(),
+            consoleOutput: z.string().optional(),
+          })
+        )
+        .min(1)
+        .max(14),
+    });
+
+    const numberedCode = (input.code.trim() || fallbackSpec.code)
+      .split("\n")
+      .map((line, idx) => `${idx + 1}: ${line}`)
+      .join("\n");
+
+    try {
+      const interaction = await client.interactions.create({
+        model,
+        system_instruction:
+          "You are a precise Java execution tracer. Return ONLY valid JSON matching the requested schema.",
+        input: `Trace this ${input.language === "concept" ? "concept question" : "Java snippet"} line by line for interactive visualization.
+Question: ${input.question.trim() || fallbackSpec.question}
+Numbered Code:
+${numberedCode}
+
+Return ONLY JSON:
+{
+  "title": string,
+  "conceptSummary": string,
+  "checklistLabels": string[] (5 items),
+  "finalOutput": string,
+  "finalAnswerMarkdown": string (concise markdown explanation),
+  "steps": [{ "stepNumber": 1..N, "lineNumber": 1-based line number, "headline": string, "explanation": string, "variables": { "name": value }, "arrayValues"?: number[], "activeIndices"?: number[], "eliminatedIndices"?: number[], "foundIndex"?: number|null, "consoleOutput"?: string }]
+}`,
+        store: false,
+        generation_config: { temperature: 0.1, max_output_tokens: 2500 },
+      });
+
+      if (!interaction.output_text) return fallbackSpec;
+      const parsed = CustomSpecSchema.safeParse(
+        extractJsonObject(interaction.output_text)
+      );
+      if (!parsed.success) return fallbackSpec;
+
+      return {
+        ...fallbackSpec,
+        title: input.title?.trim() || parsed.data.title,
+        conceptSummary: parsed.data.conceptSummary,
+        checklistLabels: parsed.data.checklistLabels.slice(0, 5),
+        finalOutput: parsed.data.finalOutput,
+        finalAnswerMarkdown: parsed.data.finalAnswerMarkdown,
+        steps: parsed.data.steps,
+      };
+    } catch {
+      return fallbackSpec;
+    }
   }
 }
 

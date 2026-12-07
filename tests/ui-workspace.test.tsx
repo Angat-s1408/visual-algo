@@ -79,7 +79,7 @@ describe("LUMEN Workspace UI & Accessibility", () => {
     fireEvent.click(screen.getByRole("button", { name: /Start Learning/i }));
 
     await waitFor(() => {
-      expect(screen.getByTestId("turn-counter")).toHaveTextContent("Turn 0 / 3");
+      expect(screen.getByTestId("turn-counter")).toHaveTextContent("Turn 0 / 5");
     });
 
     expect(screen.getByText(/Search Range Explorer/i)).toBeInTheDocument();
@@ -98,6 +98,8 @@ describe("LUMEN Workspace UI & Accessibility", () => {
       expect(screen.getByTestId("understanding-label")).toHaveTextContent(
         UNDERSTANDING_LABELS.GETTING_STARTED
       );
+      expect(screen.getByTestId("visualizer-step-controls")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Step 1$/i })).toBeInTheDocument();
     });
 
     // Start New Run resets state cleanly
@@ -107,7 +109,7 @@ describe("LUMEN Workspace UI & Accessibility", () => {
     fireEvent.click(resetButtons[0]);
 
     await waitFor(() => {
-      expect(screen.getByTestId("turn-counter")).toHaveTextContent("Turn 0 / 3");
+      expect(screen.getByTestId("turn-counter")).toHaveTextContent("Turn 0 / 5");
       expect(screen.queryByTestId("understanding-label")).not.toBeInTheDocument();
     });
   });
@@ -155,7 +157,7 @@ describe("LUMEN Workspace UI & Accessibility", () => {
         /Your turn was not consumed/i
       );
     });
-    expect(screen.getByTestId("turn-counter")).toHaveTextContent("Turn 0 / 3");
+    expect(screen.getByTestId("turn-counter")).toHaveTextContent("Turn 0 / 5");
   });
 
   it("changes to the next question when the user gives the right answer", async () => {
@@ -224,7 +226,14 @@ describe("LUMEN Workspace UI & Accessibility", () => {
       expect(screen.getByTestId("next-question-banner")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Next Question Now/i }));
+    // Remains on the solved question until the user clicks Next Question
+    expect(screen.getByText(/Target: 31/)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const nextButtons = screen.getAllByRole("button", {
+      name: /^Next Question$/i,
+    });
+    fireEvent.click(nextButtons[0]);
 
     await waitFor(() => {
       expect(screen.getByText(/Target: 15/)).toBeInTheDocument();
