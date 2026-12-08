@@ -37,6 +37,7 @@ export function ArrayVisualizer({
 
   const [playIdx, setPlayIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [speedMs, setSpeedMs] = useState(1150);
 
   useEffect(() => {
     if (isUnlocked) {
@@ -56,9 +57,9 @@ export function ArrayVisualizer({
     }
     const timer = window.setTimeout(() => {
       setPlayIdx((prev) => Math.min(iterations.length - 1, prev + 1));
-    }, 1150);
+    }, speedMs);
     return () => window.clearTimeout(timer);
-  }, [isUnlocked, isPlaying, playIdx, iterations.length]);
+  }, [isUnlocked, isPlaying, playIdx, iterations.length, speedMs]);
 
   let activeVis = visualization;
   if (isUnlocked && iterations[playIdx]) {
@@ -183,6 +184,17 @@ export function ArrayVisualizer({
                 className="lusion-pill inline-flex items-center gap-1 rounded-full border border-[#EAEAEA] bg-white px-2.5 py-1.5 font-semibold text-[#4A1028] hover:border-[#4A1028]"
               >
                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSpeedMs((prev) =>
+                    prev === 1150 ? 700 : prev === 700 ? 1750 : 1150
+                  )
+                }
+                className="rounded-full border border-[#EAEAEA] bg-white/85 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#747474] hover:text-[#4A1028]"
+              >
+                {speedMs === 700 ? "1.5x" : speedMs === 1750 ? "0.6x" : "1x"}
               </button>
             </>
           )}
@@ -336,8 +348,9 @@ export function ArrayVisualizer({
             Low ({activeVis.low})
           </span>
 
-          <span className="font-medium text-[#747474]">
-            Verified Steps: {activeVis.verifiedStepCount}
+          <span className="font-mono text-[11px] font-medium text-[#747474]">
+            Range: {Math.max(0, activeVis.high - activeVis.low + 1)} elements · Steps:{" "}
+            {activeVis.verifiedStepCount}
           </span>
 
           <span className="rounded-lg bg-[#F5E9EE] px-2.5 py-1 font-mono font-semibold text-[#4A1028]">

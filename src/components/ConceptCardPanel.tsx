@@ -105,6 +105,20 @@ export function ConceptCardPanel({
             </span>
           </div>
 
+          {/* Smooth Animated Progress Rail */}
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#F2D5DF] to-white transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{
+                width: `${
+                  items.length > 0
+                    ? Math.round((completedCount / items.length) * 100)
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
+
           <ul
             data-testid="question-checklist"
             className="mt-2.5 space-y-2"

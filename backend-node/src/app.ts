@@ -67,6 +67,20 @@ export function createApp(deps: AppDependencies = {}) {
 
   const resolveTutorService = () => deps.tutorService ?? getTutorService();
 
+  app.get("/", (_req: Request, res: Response) => {
+    const status = resolveTutorService().getProviderStatus();
+    res.json({
+      ok: true,
+      service: "lumen",
+      runtime: "nodejs-express",
+      endpoints: ["/api/health", "/api/session", "/api/session/reset", "/api/tutor/turn"],
+      providers: {
+        geminiConfigured: status.geminiConfigured,
+        geminiModel: status.geminiModel,
+      },
+    });
+  });
+
   app.get("/api/health", (_req: Request, res: Response) => {
     const status = resolveTutorService().getProviderStatus();
     res.json({
@@ -201,6 +215,10 @@ export function createApp(deps: AppDependencies = {}) {
         turnConsumed: false,
       });
     }
+  });
+
+  app.use((_req: Request, res: Response) => {
+    res.status(404).json({ error: "API route not found." });
   });
 
   return app;

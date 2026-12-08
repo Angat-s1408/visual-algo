@@ -19,6 +19,42 @@ interface JavaExecutionVisualizerProps {
   unlocked: boolean;
 }
 
+const JAVA_TOKEN_RX =
+  /(\/\/.*$|"(?:\\.|[^"])*"|\b(?:public|private|static|void|class|int|long|double|boolean|String|if|else|while|for|return|break|continue|new|true|false|null)\b|\b\d+\b)/g;
+
+function renderHighlightedJavaLine(line: string): React.ReactNode {
+  if (!line) return " ";
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+  JAVA_TOKEN_RX.lastIndex = 0;
+
+  while ((match = JAVA_TOKEN_RX.exec(line)) !== null) {
+    if (match.index > last) {
+      parts.push(line.slice(last, match.index));
+    }
+    const tok = match[0];
+    let cls = "";
+    if (tok.startsWith("//")) cls = "text-white/45 italic";
+    else if (tok.startsWith('"')) cls = "text-[#FDE68A]";
+    else if (/^\d+$/.test(tok)) cls = "text-[#D8B4FE]";
+    else cls = "text-[#F2B8CD] font-semibold";
+    parts.push(
+      <span key={idx} className={cls}>
+        {tok}
+      </span>
+    );
+    last = match.index + tok.length;
+    idx += 1;
+  }
+
+  if (last < line.length) {
+    parts.push(line.slice(last));
+  }
+  return parts;
+}
+
 /**
  * Interactive animated step-by-step Java & concept execution visualizer.
  * Auto-plays through every execution step when unlocked (solved or revealed).
@@ -239,7 +275,9 @@ export function JavaExecutionVisualizer({
                         : "bg-transparent"
                     }`}
                   />
-                  <code className="whitespace-pre">{line || " "}</code>
+                  <code className="whitespace-pre">
+                    {renderHighlightedJavaLine(line)}
+                  </code>
                 </div>
               );
             })}

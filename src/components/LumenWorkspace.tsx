@@ -8,7 +8,6 @@ import {
   Eye,
   HelpCircle,
   Lightbulb,
-  Loader2,
   MessageSquare,
   PlayCircle,
   RotateCcw,
@@ -270,7 +269,14 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
       {/* Top Frosted Glass Studio Header */}
       <header className="sticky top-0 z-20 border-b border-[#EAEAEA]/80 bg-white/70 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <LumenLogo size="sm" />
+          <div className="flex items-center gap-3">
+            <LumenLogo size="sm" />
+            <span className="hidden rounded-full border border-[#EAEAEA] bg-white/80 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#747474] sm:inline-flex">
+              {session.customQuestion
+                ? "Java Studio"
+                : `Challenge ${session.problemIndex + 1} / 5`}
+            </span>
+          </div>
 
           {/* Live State Counters & Reset */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -470,11 +476,12 @@ export function LumenWorkspace(_props: LumenWorkspaceProps) {
 
                 {isSubmitting && (
                   <div className="lusion-bubble-in flex items-start">
-                    <div className="inline-flex items-center gap-2.5 rounded-2xl border border-[#EAEAEA] bg-white/85 px-4 py-3 text-xs text-[#747474] backdrop-blur-sm">
-                      <Loader2
-                        className="h-4 w-4 animate-spin text-[#4A1028]"
-                        aria-hidden="true"
-                      />
+                    <div className="inline-flex items-center gap-2.5 rounded-2xl border border-[#EAEAEA] bg-white/90 px-4 py-3 text-xs text-[#747474] shadow-2xs backdrop-blur-sm">
+                      <span className="flex items-center gap-1" aria-hidden="true">
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#4A1028] [animation-delay:-0.25s]" />
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#641B38] [animation-delay:-0.12s]" />
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#C58A9F]" />
+                      </span>
                       <span>Reviewing your reasoning...</span>
                     </div>
                   </div>
